@@ -58,7 +58,7 @@ function usage(doc,row,opts){
  if(!row.uses)return el(doc,'span','kbc-bg-muted','使用マップ未確認');
  if(!row.uses.length)return el(doc,'span','kbc-bg-muted','収録範囲内で未使用');
  const d=el(doc,'details','kbc-bg-uses'),summary=el(doc,'summary','',(opts.kind==='map'?'使用マップ ':opts.kind==='stage'?'使用ステージ ':'使用先 ')+row.uses.length+'件'),list=el(doc,'ul');let count=0;
- const more=button(doc,'さらに表示',load);function load(){for(const use of row.uses.slice(count,count+30)){const li=el(doc,'li'),url=href(use,opts,doc),label=[use.mapName,use.name].filter(Boolean).join(' / ')||use.map;if(url){const a=el(doc,'a','',label);a.href=url;li.append(a);}else li.textContent=label;list.append(li);count++;}more.hidden=count>=row.uses.length;}
+ const more=button(doc,'さらに表示',load);function load(){for(const use of row.uses.slice(count,count+30)){const li=el(doc,'li'),url=href(use,opts,doc),label=[use.mapName,use.name].filter(Boolean).join(' / ')||use.map;if(url){const a=el(doc,'a','',label);a.href=url;li.append(a);}else li.textContent=label;if(use.alternate)li.append(el(doc,'small','kbc-bg-muted','（別パターン・詳細で選択）'));list.append(li);count++;}more.hidden=count>=row.uses.length;}
  d.append(summary,list,more);d.addEventListener('toggle',()=>{if(d.open&&!count)load();});return d;
 }
 function thumbs(doc,row,opts,whole){
@@ -73,12 +73,12 @@ export function mount(container,options){
  const tools=el(doc,'div','kbc-bg-tools'), query=el(doc,'input'), mode=el(doc,'select'), sort=el(doc,'select'), whole=el(doc,'input');let page=0, active;
  query.type='search';query.placeholder='ID・使用先で検索';query.setAttribute('aria-label','背景を検索');mode.setAttribute('aria-label','絞り込み');sort.setAttribute('aria-label','並べ替え');whole.type='checkbox';whole.checked=true;
  const add=(n,v,t)=>{const o=el(doc,'option','',t);o.value=v;n.append(o);};
- add(mode,'','すべて');for(const [v,t] of isMap?[['parts','分割あり'],['verified','全体確認済み'],['used','使用先あり']]:[['normal','通常 ID'],['special','特殊 ID'],['composite','上部・色重ねあり'],['used','使用先あり']])add(mode,v,t);
- add(sort,'id','ID順');add(sort,'uses','使用数順');if(isMap){const label=el(doc,'label');label.append(whole,doc.createTextNode('マップ全体を表示'));tools.append(label);}tools.append(query,mode,sort);
+ add(mode,'','すべて');for(const [v,t] of isMap?[['parts','分割あり'],['verified','全体確認済み'],['used','使用先あり']]:[['normal','通常 ID'],['special','特殊 ID'],['composite','上部・色重ねあり'],['scene','演出定義ファイルあり'],['used','使用先あり']])add(mode,v,t);
+ add(sort,'id','ID順');if(!isMap)add(sort,'image','PNG順');add(sort,'uses','使用数順');if(isMap){const label=el(doc,'label');label.append(whole,doc.createTextNode('マップ全体を表示'));tools.append(label);}tools.append(query,mode,sort);
  const table=el(doc,'table','db-table kbc-bg-table'),thead=el(doc,'thead'),head=el(doc,'tr'),body=el(doc,'tbody'),nav=el(doc,'div','kbc-bg-tools'),summary=el(doc,'output','kbc-bg-muted');summary.setAttribute('aria-live','polite');
  for(const name of ['ID / 背景',isMap?'マップ画像':'背景画像',isMap?'使用マップ':'使用ステージ']){const th=el(doc,'th','',name);th.scope='col';head.append(th);}thead.append(head);table.append(thead,body);
  const prev=button(doc,'前へ',()=>{page--;render();}),next=button(doc,'次へ',()=>{page++;render();});nav.append(prev,summary,next);
- const render=()=>{active=filterRows(options.rows,{query:query.value,mode:mode.value,sort:sort.value});const pages=Math.max(1,Math.ceil(active.length/32));page=Math.min(pages-1,Math.max(0,page));prev.disabled=!page;next.disabled=page+1===pages;summary.value=active.length+'件 · '+(page+1)+' / '+pages;body.replaceChildren();for(const row of active.slice(page*32,page*32+32)){const tr=el(doc,'tr'),name=el(doc,'th','',row.name),img=el(doc,'td'),uses=el(doc,'td');name.scope='row';if(row.reference!=null)name.append(el(doc,'small','kbc-bg-muted',' 元画像 '+row.reference));img.append(thumbs(doc,row,options,isMap&&whole.checked));uses.append(usage(doc,row,options));tr.append(name,img,uses);body.append(tr);}};
+ const render=()=>{active=filterRows(options.rows,{query:query.value,mode:mode.value,sort:sort.value});const pages=Math.max(1,Math.ceil(active.length/32));page=Math.min(pages-1,Math.max(0,page));prev.disabled=!page;next.disabled=page+1===pages;summary.value=active.length+'件 · '+(page+1)+' / '+pages;body.replaceChildren();for(const row of active.slice(page*32,page*32+32)){const tr=el(doc,'tr'),name=el(doc,'th','',row.name),img=el(doc,'td'),uses=el(doc,'td');name.scope='row';if(row.reference!=null)name.append(el(doc,'small','kbc-bg-muted',' 元画像 '+row.reference));if(row.sceneSource)name.append(el(doc,'small','kbc-bg-muted',' 演出定義ファイルあり'));img.append(thumbs(doc,row,options,isMap&&whole.checked));uses.append(usage(doc,row,options));tr.append(name,img,uses);body.append(tr);}};
  for(const n of [query,mode,sort,whole])n.addEventListener(n===query?'input':'change',()=>{page=0;render();});
  const section=el(doc,'section','kbc-bg-catalog');section.append(tools,table,nav);container.replaceChildren(section);render();return ()=>section.remove();
 }

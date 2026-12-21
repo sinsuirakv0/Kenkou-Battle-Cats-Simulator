@@ -1,7 +1,6 @@
 // 背景一覧はインストール済みの読み取り専用スナップショットに固定する。
 use crate::{stage_media, store::Database};
 use anyhow::{Context, Result, ensure};
-use rusqlite::params;
 use serde_json::{Value, json};
 use std::{collections::{BTreeMap, BTreeSet}, path::Path};
 
@@ -163,16 +162,32 @@ pub fn catalog(database: &Database, root: &Path, region: &str, kind:&str) -> Res
     } else {
         let table=database.stored_source("Data/bg.csv")?.context("ステージ背景定義は未収録です")?.3;
         let mut uses=BTreeMap::<i64,Vec<Value>>::new();
+        // 候補だけで使う背景も含め、同一ステージ/背景は1件にまとめる。
+        // 本体も使う場合は「別パターン」として扱わない。
         let mut stages=conn.prepare_cached(
-            "SELECT s.background,s.stage_index,s.name,m.series,m.map_index,m.name
-             FROM stage s JOIN stage_map m ON m.region=s.region AND m.id=s.map_id
-             WHERE s.region=?1 AND s.background >= 0 ORDER BY m.id,s.stage_index")?;
-        let entries=stages.query_map(params![region],|r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,String>(5)?)))?;
+            "WITH source AS (
+                SELECT map_id,stage_index,background,0 AS alternate
+                FROM stage WHERE region=?1 AND background>=0
+                UNION ALL
+                SELECT v.map_id,v.stage_index,d.background,1
+                FROM stage_variant v JOIN stage_definition d
+                  ON v.region=d.region AND v.definition_path=d.path
+                WHERE v.region=?1 AND d.background>=0
+             )
+             SELECT src.background,s.stage_index,s.name,m.series,m.map_index,m.name,min(src.alternate)
+             FROM source src
+             JOIN stage s ON s.region=?1 AND s.map_id=src.map_id AND s.stage_index=src.stage_index
+             JOIN stage_map m ON m.region=s.region AND m.id=s.map_id
+             GROUP BY src.background,m.id,s.stage_index ORDER BY m.id,s.stage_index")?;
+        let entries=stages.query_map([region],|r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,
+            r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?)))?;
         for entry in entries {
-            let (id,index,name,series,map_index,map_name)=entry?;
+            let (id,index,name,series,map_index,map_name,alternate)=entry?;
             uses.entry(id).or_default().push(json!({"map":crate::stages::map_key(&series,map_index),
-                "index":index,"name":name,"mapName":map_name,"series":series}));
+                "index":index,"name":name,"mapName":map_name,"series":series,"alternate":alternate!=0}));
         }
+        let effects=assets.query_map(["Data/bg%.json"],|r|r.get::<_,String>(0))?
+            .collect::<rusqlite::Result<BTreeSet<_>>>()?;
         let mut seen=BTreeSet::new();
         stage_media::numeric_rows(&table)?.into_iter().filter_map(|(_,fields)| {
             if fields.len()<15 { return None; }
@@ -183,7 +198,7 @@ pub fn catalog(database: &Database, root: &Path, region: &str, kind:&str) -> Res
             let parts=if paths.contains(&path) {vec![json!({"id":"raw","label":"背景の元画像","path":path})]} else {vec![]};
             Some(json!({"id":id,"name":format!("ステージ背景 {id:03}"),"reference":(image!=id).then_some(image),
                 "overlay":fields.len()>=20 || matches!(id,13|15|19|46|47|71|72|73|156|167|168),
-                "hasTop":fields[14]==Some(1),"parts":parts,"uses":uses.remove(&id).unwrap_or_default()}))
+                "hasTop":fields[14]==Some(1),"sceneSource":effects.contains(&format!("Data/bg{id:03}.json")),"parts":parts,"uses":uses.remove(&id).unwrap_or_default()}))
         }).collect::<Vec<_>>()
     };
     Ok(json!({"schemaVersion":1,"region":region,"gameVersion":version,"buildId":build,
@@ -218,6 +233,11 @@ mod tests {
             (3,'jp','EX',1,'Fixture reward only','Data/MapStageDataRE_001.csv');
           CREATE TABLE stage(map_id INTEGER,region TEXT,stage_index INTEGER,name TEXT,background INTEGER);
           INSERT INTO stage VALUES (1,'jp',0,'Fixture stage',310);
+          CREATE TABLE stage_definition(region TEXT,path TEXT,background INTEGER);
+          INSERT INTO stage_definition VALUES ('jp','primary',310),('jp','alternate',312);
+          CREATE TABLE stage_variant(region TEXT,map_id INTEGER,stage_index INTEGER,definition_path TEXT);
+          INSERT INTO stage_variant VALUES('jp',1,0,'primary'),('jp',1,0,'alternate'),('jp',1,0,'alternate');
+          INSERT INTO asset_reference VALUES ('Data/bg310.json');
         ")?;
         for (key, raw) in [
             ("Data/MapStageDataND_000.csv","39,247,-1,-1,-1,\n0,"),
@@ -230,7 +250,7 @@ mod tests {
             ("Data/bg.csv","310,0,0,0,0,0,0,0,0,0,0,0,0,0,1,311\n312,0,0,0,0,0,0,0,0,0,0,0,0,0,0,312"),
         ] {
             connection.execute("INSERT INTO source_file VALUES(?1,?1,'fixture',?2,?3)",
-                params![key,crate::source::hash(raw.as_bytes()),raw.as_bytes()])?;
+                rusqlite::params![key,crate::source::hash(raw.as_bytes()),raw.as_bytes()])?;
         }
         let db=Database{connection};
         let map=catalog(&db,Path::new("."),"jp","map")?;
@@ -247,7 +267,12 @@ mod tests {
         assert_eq!(stage["rows"][0]["reference"],311);
         assert_eq!(stage["rows"][0]["uses"][0]["name"],"Fixture stage");
         assert_eq!(stage["rows"][0]["parts"][0]["path"],"Image/bg311.png");
+        assert_eq!(stage["rows"][0]["sceneSource"],true);
+        assert_eq!(stage["rows"][0]["uses"].as_array().unwrap().len(),1);
+        assert_eq!(stage["rows"][0]["uses"][0]["alternate"],false);
         assert_eq!(stage["rows"][1]["parts"],json!([]));
+        assert_eq!(stage["rows"][1]["uses"].as_array().unwrap().len(),1);
+        assert_eq!(stage["rows"][1]["uses"][0]["alternate"],true);
         Ok(())
     }
 

@@ -109,3 +109,27 @@
   .kbc-ref-combo-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 45%); }
   .kbc-ref-combo-icon { width: 2.05rem; height: 1.7rem; }
 }
+
+.kbc-ref-orb-grade-guide {
+  margin: .45rem 0;
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.kbc-ref-orb-grade-guide summary {
+  width: fit-content;
+  min-height: 1.65rem;
+  align-content: center;
+  cursor: pointer;
+}
+.kbc-ref-orb-grade-guide table {
+  width: min(100%, 28rem);
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: .2rem 0 .35rem;
+}
+.kbc-ref-orb-grade-guide :is(th,td) {
+  text-align: center;
+  padding: .25rem .1rem;
+  border-bottom: 1px solid var(--border,#374151);
+}
+.kbc-ref-orb-grade-guide > a { display: inline-block; }

@@ -35,8 +35,8 @@ export function filterRows(rows,{query='',mode='',sort='id'}={}){
  const q=query.normalize('NFKC').trim().toLowerCase();
  return rows.filter(r=>{
   const hay=[r.id,String(r.id).padStart(3,'0'),r.name,r.reference,...(r.uses??[]).flatMap(x=>[x.map,x.mapName,x.name,x.series])].join(' ').normalize('NFKC').toLowerCase();
-  return (!q||q.split(/\s+/).every(word=>hay.includes(word)))&&(!mode||({parts:r.parts.length>1,verified:!!r.layout,normal:r.id<1000,special:r.id>=1000,composite:r.overlay||r.hasTop,used:!!r.uses?.length}[mode]??false));
- }).sort(sort==='uses'?(a,b)=>(b.uses?.length??0)-(a.uses?.length??0)||cmp(a,b):cmp);
+  return (!q||q.split(/\s+/).every(word=>hay.includes(word)))&&(!mode||({parts:r.parts.length>1,verified:!!r.layout,normal:r.id<1000,special:r.id>=1000,composite:r.overlay||r.hasTop,scene:r.sceneSource,used:!!r.uses?.length}[mode]??false));
+ }).sort(sort==='uses'?(a,b)=>(b.uses?.length??0)-(a.uses?.length??0)||cmp(a,b):sort==='image'?(a,b)=>(a.reference??a.id)-(b.reference??b.id)||cmp(a,b):cmp);
 }
 export function clampCamera({x,y,scale},view,size){
  const maxX=view.w-size.w*scale,maxY=view.h-size.h*scale;

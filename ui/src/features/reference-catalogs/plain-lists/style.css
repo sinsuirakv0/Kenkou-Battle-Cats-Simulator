@@ -31,3 +31,8 @@
 .reference-list .reference-mission-conditions{padding-inline-start:1.18rem;margin:.25rem 0}
 .reference-list .reference-login-text{display:block;white-space:pre-line;line-height:1.28}
 .reference-list[data-plain-catalog=packs] th:last-child{width:50%}
+
+.reference-list .reference-category-tabs{display:flex;flex-wrap:wrap;gap:.3rem;margin:.45rem 0}
+.reference-list .reference-category-tabs button{display:inline-block;margin:0;padding:.22rem .45rem;border:1px solid var(--color-border,#405471);background:var(--color-control,#192940);color:inherit;border-radius:.35rem}
+.reference-list .reference-category-tabs button[aria-pressed=true]{border-color:var(--color-primary,#73acff);font-weight:700}
+.reference-list td details details{margin:.3rem 0}

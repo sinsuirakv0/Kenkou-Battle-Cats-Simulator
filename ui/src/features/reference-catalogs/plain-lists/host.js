@@ -17,4 +17,5 @@ async function extra(url){
   const response=await fetch(url,{redirect:'error'});
   return response.ok?response.json():null;
 }
-if(target)void mount(target,{load,loadExtras:kind=>extra(extraResources[kind]),loadUnitNames:()=>extra(names)});
+const auditResources={missions:new URL('./mission-targets.json',import.meta.url),login:new URL('./login-grades.json',import.meta.url)};
+if(target)void mount(target,{load,loadExtras:kind=>extra(extraResources[kind]),loadUnitNames:()=>extra(names),loadAudit:kind=>extra(auditResources[kind])});

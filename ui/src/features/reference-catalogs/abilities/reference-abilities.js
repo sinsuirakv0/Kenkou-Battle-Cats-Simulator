@@ -1,4 +1,5 @@
 import {buildCatalog,selectRows,facets,facetValue,FORM_GUIDE} from './abilities-model.js';
+import {orbGradeGuide,orbHelp} from './orb-grade-guide.js';
 const labels={orbs:'本能玉一覧',talents:'本能一覧',combos:'コンボ一覧'};
 const text=x=>String(x??'');
 const fmt=new Intl.NumberFormat('ja-JP');
@@ -108,7 +109,23 @@ export async function mount(root,options={}){
  const nav=el('nav',null,'kbc-ref-pagination');nav.setAttribute('aria-label','一覧ページ');
  const previous=el('button','前へ'),next=el('button','次へ'),current=el('span');previous.type=next.type='button';nav.append(previous,current,next);
  const source=el('p','データ：JP v'+model.version+(kind==='orbs'?' ／ '+FORM_GUIDE:''),'kbc-ref-muted');
- root.replaceChildren(heading,bar,status,region,nav,source,...model.warnings.map(w=>el('p',w,'kbc-ref-muted')));
+ const gradeRows=kind==='orbs'?orbGradeGuide(db):null;
+ let gradeGuide;
+ if(gradeRows){
+  const table=el('table'),cap=el('caption','等級ごとの合成とNP','kbc-ref-sr'),head=el('thead'),header=el('tr'),data=el('tbody');
+  for(const label of ['等級','合成必要個数','売却NP','取り外しNP']){
+   const th=el('th',label);th.scope='col';header.append(th);
+  }
+  head.append(header);
+  for(const [grade,merge,sell,remove] of gradeRows){
+   const row=el('tr'),th=el('th',grade);th.scope='row';
+   row.append(th,el('td',merge<0?'不可':merge+'個'),el('td',sell),el('td',remove));data.append(row);
+  }
+  table.append(cap,head,data);
+  const help=el('a','本能玉の使い方（公式）');help.href=orbHelp;help.target='_blank';help.rel='noopener noreferrer';
+  gradeGuide=details('合成・NP', [table,help]);gradeGuide.className='kbc-ref-orb-grade-guide';
+ }
+ root.replaceChildren(heading,bar,...(gradeGuide?[gradeGuide]:[]),status,region,nav,source,...model.warnings.map(w=>el('p',w,'kbc-ref-muted')));
  let i=0;
  function orbGroups(rows){
   const groups=new Map();

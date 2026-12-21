@@ -64,6 +64,8 @@ fn desktop_protocol(builder: WebViewBuilder<'_>, service: Service) -> WebViewBui
 
 const BATTLE_HELP: &str =
     "https://kbc-rakv0.pages.dev/information/appli/battlecats/help/index.html";
+const ORB_HELP: &str =
+    "https://ponosgames.com/information/appli/battlecats/instinct/plus.html";
 const PACK_REFERENCE_LINKS: &[&str] = &[
     "https://kbc-rakv0.pages.dev/information/appli/battlecats/purchase/android/rankup_1.html",
     "https://kbc-rakv0.pages.dev/information/appli/battlecats/purchase/android/rare_ticket2_1.html",
@@ -80,12 +82,13 @@ const PACK_REFERENCE_LINKS: &[&str] = &[
     "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=anniversary-8-rare-cat",
 ];
 fn open_battle_help(url: &str) {
-    if let Some(approved) = std::iter::once(BATTLE_HELP)
+    if let Some(approved) = [BATTLE_HELP, ORB_HELP]
+        .into_iter()
         .chain(PACK_REFERENCE_LINKS.iter().copied())
         .chain(include_str!("../../../ui/src/features/reference-catalogs/plain-lists/pack-docs.txt").lines())
         .find(|item| *item == url)
     {
-        // 固定したKBCの公開資料だけを既定のブラウザで開く。
+        // 許可した公開資料の固定URLだけを既定のブラウザで開く。
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

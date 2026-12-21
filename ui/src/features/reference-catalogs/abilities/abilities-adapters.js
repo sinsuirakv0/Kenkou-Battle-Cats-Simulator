@@ -21,7 +21,7 @@ export async function webAbilities(kind, {ensureCatalog,read,fallback,pin,reques
  for(const k of ['buildId','datasetId','revision','version','sourceCommit'])if(envelope[k]!==pin[k])throw Error('本能玉の配信版が一致しません。');
  if(['buildId','datasetId','revision'].some(k=>baked[k]!==envelope[k])||baked.gameVersion!==envelope.version||envelope.key!=='equipment'||typeof baked.imageBase!=='string')
   throw Error('本能玉のデータと画像の版が一致しません。');
- return validate(kind,{region:'jp',gameVersion:envelope.version,buildId:envelope.buildId,imageBase:baked.imageBase,targets:baked.targets,orbItems:envelope.value?.items});
+ return validate(kind,{region:'jp',gameVersion:envelope.version,buildId:envelope.buildId,revision:envelope.revision,imageBase:baked.imageBase,targets:baked.targets,orbItems:envelope.value?.items});
 }
 export async function desktopAbilities(kind,{request=fetch}={}){
  async function get(path){

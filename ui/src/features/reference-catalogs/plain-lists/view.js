@@ -1,3 +1,4 @@
+import {missionCategories,renderMissionTargets} from './targets-view.js';
 import {rewardTotals,packGroups,renderMissionExtras} from './extras-view.js';
 const collator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
 const number=new Intl.NumberFormat('ja-JP');
@@ -44,7 +45,7 @@ export function validateCatalog(data,kind){
   return data;
 }
 
-export async function mount(container,{kind=container.dataset.plainCatalog,load,loadExtras,loadUnitNames,site='',packLabel=()=>null,packArchives}={}){
+export async function mount(container,{kind=container.dataset.plainCatalog,load,loadExtras,loadUnitNames,loadAudit,site='',packLabel=()=>null,packArchives}={}){
   const [title,placeholder,headers]=config[kind]??[];
   if(!title)throw new TypeError('一覧の種類を確認できません。');
   const doc=container.ownerDocument;
@@ -56,6 +57,23 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
   el('h1',title,container);
   const heading=el('label',null,container); heading.className='reference-search';
   const search=el('input',null,heading);search.type='search';search.placeholder=placeholder;search.maxLength=160;search.setAttribute('aria-label',placeholder+'で検索');
+  let category=-1;
+  const tabs=kind==='missions'?el('div',null,container):null;
+  if(tabs){
+    tabs.className='reference-category-tabs';
+    tabs.setAttribute('role','group');
+    tabs.setAttribute('aria-label','ミッション分類');
+    tabs.hidden=true;
+    ['すべて',...missionCategories].forEach((name,index)=>{
+      const b=el('button',name,tabs);
+      b.type='button';b.setAttribute('aria-pressed',String(index===0));
+      b.addEventListener('click',()=>{
+        category=index-1;limit=50;
+        for(const button of tabs.children)button.setAttribute('aria-pressed',String(button===b));
+        render();
+      });
+    });
+  }
   const status=el('p','読み込み中…',container);status.setAttribute('role','status');
   const table=el('table',null,container),head=el('tr',null,el('thead',null,table));
   for(const header of headers)el('th',header,head).scope='col';
@@ -66,12 +84,13 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
     el('summary','公式告知で確認したパック',group);
     packArchives(el('div',null,group));
   }
-  let limit=50, records=[];
+  let limit=50, records=[], audit={};
   const cell=(tr,text,index)=>{const td=el('td',text,tr);td.dataset.label=headers[index];return td;};
   function render(){
     const terms=normalized(search.value).split(/\s+/).filter(Boolean);
     const exact=kind==='missions'&&missionQuery&&search.value.trim()===missionQuery;
-    const filtered=records.filter(r=>exact?String(r.id)===missionQuery:terms.every(t=>r.hay.includes(t)));
+    const filtered=records.filter(r=>(category<0||r.target?.category===category)&&
+      (exact?String(r.id)===missionQuery:terms.every(t=>r.hay.includes(t))));
     const groups=kind==='packs'?packGroups(records).filter(g=>g.rows.some(r=>filtered.includes(r))):null;
     status.textContent=groups?number.format(groups.length)+'件（'+number.format(groups.reduce((count,g)=>count+g.rows.length,0))+'商品）':number.format(filtered.length)+'件';
     body.replaceChildren();
@@ -106,6 +125,7 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
       if(kind==='login'){
         const details=el('details',null,main);
         el('summary',record.repeat?'繰り返し報酬':record.days.length+'日分の報酬',details);
+        if(record.grade)el('small','報酬グレード '+record.grade[1]+'（グループ '+record.grade[0]+'）',details);
         const list=el('ol',null,details);
         list.className='reference-days';
         for(const [i,day] of record.days.entries()){
@@ -115,11 +135,12 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
         el('strong',record.repeat?'記録分の内訳':'報酬合計',details);
         el('p',record.totals.join('、')||'報酬の記録なし',details);
       }else{
-        if(record.extra){
+        if(record.extra||record.target?.targets||record.target?.group){
           const detail=el('details',null,main);
           detail.open=missionQuery===String(record.id);
           el('summary',record.name,detail);
           renderMissionExtras(detail,record.extra,{el,link});
+          if(record.target)renderMissionTargets(detail,record.target,audit,{el,link});
         }else el('strong',record.name,main);
         cell(tr,record.rewards.join('、')||'報酬未収録',2);
       }
@@ -132,7 +153,9 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
   try{
     const {rows,itemNames,revision,approvedDocs}=validateCatalog(await load(kind),kind);
     const approved=new Set(approvedDocs);
-    const [extras,unitDoc]=await Promise.all([loadExtras?.(kind),loadUnitNames?.()].map(p=>Promise.resolve(p).catch(()=>null)));
+    const [extras,unitDoc,auditDoc]=await Promise.all([loadExtras?.(kind),loadUnitNames?.(),loadAudit?.(kind)].map(p=>Promise.resolve(p).catch(()=>null)));
+    audit=auditDoc?.revision===revision?auditDoc:{};
+    if(tabs)tabs.hidden=!audit.rows;
     const data=(doc)=>doc?.revision===revision&&doc.records&&typeof doc.records==='object'?doc.records:{};
     const enrich=data(extras),unitNames=data(unitDoc);
     const reward=(r)=>rewardText(r,itemNames,unitNames);
@@ -143,7 +166,7 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
       if(kind==='login'){
         const extra=enrich[id]??{};
         record={id,days:row[1].map(day=>day.map(reward)),repeat:extra.repeat===true,
-          texts:extra.texts,totals:rewardTotals(row[1]).map(reward)};
+          texts:extra.texts,grade:audit.records?.[id],totals:rewardTotals(row[1]).map(reward)};
         terms=['スタンプ ログインボーナス',...record.days.flat(),...(record.texts??[])];
       }else if(kind==='packs'){
         const candidate=packPath(row[3],site);
@@ -152,7 +175,7 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
         record={id,product:row[2],displayLabel,units,serverId:row[1],name:displayLabel||row[2]||'名称未収録',href:approved.has(candidate)?candidate:null,rewards:row[4].map(reward)};
         terms=[record.serverId,record.name,row[2],row[3],...record.rewards];
       }else{
-        record={id,extra:enrich[id],name:row[1]||'名称未収録',rewards:row[2][0]<0||row[2][2]<=0?[]:[reward(row[2])]};
+        record={id,extra:enrich[id],target:audit.rows?.[id],name:row[1]||'名称未収録',rewards:row[2][0]<0||row[2][2]<=0?[]:[reward(row[2])]};
         terms=[record.name,...record.rewards];
       }
       record.hay=normalized([id,...terms].join(' '));records.push(record);
