@@ -82,6 +82,7 @@ const PACK_REFERENCE_LINKS: &[&str] = &[
 fn open_battle_help(url: &str) {
     if let Some(approved) = std::iter::once(BATTLE_HELP)
         .chain(PACK_REFERENCE_LINKS.iter().copied())
+        .chain(include_str!("../../../ui/src/features/reference-catalogs/plain-lists/pack-docs.txt").lines())
         .find(|item| *item == url)
     {
         // 固定したKBCの公開資料だけを既定のブラウザで開く。

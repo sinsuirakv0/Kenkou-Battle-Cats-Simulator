@@ -1577,7 +1577,14 @@ impl Service {
                 .lock()
                 .map_err(|_| anyhow::anyhow!("音源のロック失敗"))?;
             let database = Database::open(&self.root, &self.region)?;
-            let audio = kbcs_data::stage_media::audio(&database, &self.root, id)?;
+            let local_only = url
+                .query_pairs()
+                .any(|(key, value)| key == "source" && value == "local");
+            let audio = if local_only {
+                kbcs_data::stage_media::local_audio(&database, &self.root, id)?
+            } else {
+                kbcs_data::stage_media::audio(&database, &self.root, id)?
+            };
             return Ok(Reply {
                 status: 200,
                 mime: audio.mime,

@@ -436,6 +436,23 @@ fn decoded_audio(mime: &'static str, bytes: Vec<u8>) -> Result<Audio> {
     })
 }
 pub fn audio(database: &Database, root: &std::path::Path, id: i64) -> Result<Audio> {
+    read_audio(database, root, id, false)
+}
+
+pub fn local_audio(database: &Database, root: &std::path::Path, id: i64) -> Result<Audio> {
+    read_audio(database, root, id, true)
+}
+
+fn read_audio(database: &Database, root: &std::path::Path, id: i64, local_only: bool) -> Result<Audio> {
+    let generation = if local_only {
+        let metadata = database.metadata()?;
+        Some((
+            metadata.get("build_id").context("統合データ版がありません")?.clone(),
+            metadata.get("revision").context("原本版がありません")?.clone(),
+        ))
+    } else {
+        None
+    };
     for folder in ["assets", "music"] {
         for (extension, mime) in [
             ("ogg", "audio/ogg"),
@@ -448,7 +465,12 @@ pub fn audio(database: &Database, root: &std::path::Path, id: i64) -> Result<Aud
                 [&path],
                 |row| row.get::<_, bool>(0),
             )? {
-                return decoded_audio(mime, crate::source::asset(database, root, &path)?);
+                let bytes = if let Some((build, revision)) = &generation {
+                    crate::source::local_asset_at(database, root, &path, build, revision)?
+                } else {
+                    crate::source::asset(database, root, &path)?
+                };
+                return decoded_audio(mime, bytes);
             }
         }
     }
@@ -482,7 +504,6 @@ pub fn audio(database: &Database, root: &std::path::Path, id: i64) -> Result<Aud
                 .is_none_or(|sha| crate::source::hash(bytes) == sha)
     };
     let directory = root.join("assets/music").join(revision);
-    std::fs::create_dir_all(&directory)?;
     let path = directory.join(format!("{id:03}.{extension}"));
     let receipt = directory.join(format!("{id:03}.sha256"));
     if let Ok(bytes) = std::fs::read(&path)
@@ -493,6 +514,8 @@ pub fn audio(database: &Database, root: &std::path::Path, id: i64) -> Result<Aud
     {
         return decoded_audio(mime, bytes);
     }
+    ensure!(!local_only, "保存済みの音源がありません");
+    std::fs::create_dir_all(&directory)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(60)))
         .build()

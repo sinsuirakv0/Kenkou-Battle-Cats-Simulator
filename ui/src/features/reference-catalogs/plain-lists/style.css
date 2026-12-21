@@ -1,0 +1,29 @@
+.reference-list{min-width:0;width:100%;color:var(--color-text,#edf4ff)}
+.reference-list [hidden]{display:none!important}
+.reference-list h1{margin:.3rem 0 .7rem}
+.reference-list .reference-search{display:block;width:min(30rem,100%)}
+.reference-list input[type=search]{box-sizing:border-box;width:100%;padding:.38rem .54rem;min-height:2.3rem;color:inherit;background:var(--color-control,#192940);border:1px solid var(--color-border,#405471);border-radius:.3rem}
+.reference-list p[role=status]{margin:.42rem 0;color:var(--color-muted,#aebfd8)}
+.reference-list table{width:100%;border-collapse:collapse;table-layout:fixed}
+.reference-list th,.reference-list td{padding:.34rem .49rem;text-align:left;border-bottom:1px solid var(--color-border,#405471);overflow-wrap:anywhere;vertical-align:top;font-size:.91rem}
+.reference-list th{background:var(--color-surface,#101c2d)}
+.reference-list th:first-child{width:3.6rem}
+.reference-list [data-label=ID]{font-variant-numeric:tabular-nums}
+.reference-list[data-plain-catalog=missions] th:last-child{width:29%}
+.reference-list[data-plain-catalog=packs] th:last-child{width:45%}
+.reference-list td>a,.reference-list td>small{display:block}
+.reference-list td small,.reference-list .reference-revision{color:var(--color-muted,#aebfd8)}
+.reference-list :focus-visible{outline:2px solid var(--color-primary,#73acff);outline-offset:2px}
+.reference-list summary{cursor:pointer}
+.reference-list .reference-days{margin:.32rem 0 .2rem;padding-inline-start:1.4rem}
+.reference-list .reference-days li+li{margin-top:.13rem}
+.reference-list button,.reference-list .reference-revision,.reference-list>details{display:block;margin:.55rem 0}
+@media(max-width:520px){
+  .reference-list th,.reference-list td{padding:.29rem .31rem;font-size:.84rem}
+  .reference-list th:first-child{width:2.65rem}
+  .reference-list[data-plain-catalog=packs] th:last-child{width:41%}
+}
+.reference-list .reference-pack-archive{margin:.28rem 0 .2rem;padding-inline-start:1.2rem}
+.reference-list .reference-pack-archive li{padding:.25rem 0}
+.reference-list .reference-pack-archive p,.reference-list .reference-pack-archive small{display:block;margin:.16rem 0}
+.reference-list .reference-pack-archive a{display:inline-block;margin-inline-end:.48rem}

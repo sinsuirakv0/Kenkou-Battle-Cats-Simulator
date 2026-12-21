@@ -2,7 +2,8 @@ import {buildCatalog,selectRows,facets,facetValue,FORM_GUIDE} from './abilities-
 const labels={orbs:'本能玉一覧',talents:'本能一覧',combos:'コンボ一覧'};
 const text=x=>String(x??'');
 const fmt=new Intl.NumberFormat('ja-JP');
-const columns={orbs:['本能玉・効果','対象／等級','効果値','条件・計算'],talents:['本能・効果','対象キャラ','最大Lv／合計NP','条件・各Lv'],combos:['コンボ','効果量','必要キャラ','解放条件']};
+const talentColumns=['本能・効果','対象キャラ','最大Lv／合計NP','条件・各Lv'];
+const orbTargetShort={'赤い敵':'赤','浮いてる敵':'浮き','黒い敵':'黒','古代種':'古代'};
 export async function mount(root,options={}){
  const {kind='orbs',load,unitHref=(c)=>'/pages/unit-detail/?'+new URLSearchParams({id:c.id,...(c.form?{form:c.form}:{})}),
   imageUrl,orbIcon,comboHref=(id)=>'/pages/combos/?q='+encodeURIComponent(id),pageSize=25}=options;
@@ -34,6 +35,27 @@ export async function mount(root,options={}){
   }
   return box;
  };
+ function comboIcons(row,db){
+  const box=el('ul',null,'kbc-ref-combo-icons');box.setAttribute('aria-label','必要キャラ');
+  for(const c of row.chars??[]){
+   const label=c.name+(c.formNumber?'（第'+c.formNumber+'形態）':'');
+   const member=c.known?link(unitHref(c)):el('span');
+   member.className='kbc-ref-combo-icon';member.title=label;
+   member.setAttribute('aria-label',label);
+   if(member.tagName!=='A')member.setAttribute('role','img');
+   const fallback=el('span','?','kbc-ref-icon-fallback');fallback.setAttribute('aria-hidden','true');
+   member.append(fallback);
+   const url=sourceMedia(c.icon,db);
+   if(url){
+    const image=el('img');image.alt='';image.loading='lazy';image.decoding='async';image.width=48;image.height=38;
+    image.addEventListener('error',()=>image.remove(),{once:true});
+    image.src=url;member.append(image);
+   }
+   const item=el('li');item.append(member);box.append(item);
+  }
+  if(!box.childElementCount){const item=el('li','—');item.setAttribute('aria-label','必要キャラ未収録');box.append(item);}
+  return box;
+ }
  function picture(row,db){
   const custom=typeof orbIcon==='function'?orbIcon(row,db,d):null;
   if(custom?.nodeType===1)return custom;
@@ -51,6 +73,7 @@ export async function mount(root,options={}){
   return n.childNodes.length?n:null;
  }
  root.classList.add('kbc-ref-abilities');
+ root.dataset.catalogKind=kind;
  const heading=el('h1',labels[kind]),status=el('p','データを読み込み中…','kbc-ref-muted');
  status.setAttribute('role','status');
  root.replaceChildren(heading,status);
@@ -65,35 +88,81 @@ export async function mount(root,options={}){
  for(const [key,lab] of facets[kind]){
   const label=el('label',lab),select=el('select'),values=[...new Map(model.rows.map(row=>[facetValue(row,key),key==='effect'?row.name.replace(/【[^】]+】\s*$/,''):key==='size'?row.chars.length+'体':facetValue(row,key)])).entries()];
   if(key==='grade'&&kind==='orbs')values.sort(([a],[b])=>'DCBAS'.indexOf(b)-'DCBAS'.indexOf(a));
+  select.setAttribute('aria-label',lab);
   const none=el('option','すべて');none.value='';select.append(none);
   for(const [v,name] of values){if(!v)continue;const o=el('option',name);o.value=v;select.append(o);}
   select.value=values.some(([v])=>v===params.get(key))?params.get(key):'';
   label.append(select);bar.append(label);controls.set(key,select);
  }
- const region=el('div',null,'kbc-ref-overflow');region.setAttribute('role','region');region.setAttribute('aria-label',labels[kind]);region.tabIndex=0;
- const table=el('table',null,'db-table kbc-ref-table'),head=el('thead'),tr=el('tr'),body=el('tbody');head.append(tr);
- for(const label of columns[kind]){const th=el('th',label);th.scope='col';tr.append(th);}
- table.append(head,body);region.append(table);
+ const region=el('div',null,kind==='talents'?'kbc-ref-overflow':'kbc-ref-compact-region');
+ region.setAttribute('role','region');region.setAttribute('aria-label',labels[kind]);
+ let body;
+ if(kind==='talents'){
+  region.tabIndex=0;
+  const table=el('table',null,'db-table kbc-ref-table'),head=el('thead'),tr=el('tr');head.append(tr);body=el('tbody');
+  for(const label of talentColumns){const th=el('th',label);th.scope='col';tr.append(th);}
+  table.append(head,body);region.append(table);
+ }else{
+  body=el('ul',null,'kbc-ref-compact-list');body.setAttribute('role','list');region.append(body);
+ }
  const nav=el('nav',null,'kbc-ref-pagination');nav.setAttribute('aria-label','一覧ページ');
  const previous=el('button','前へ'),next=el('button','次へ'),current=el('span');previous.type=next.type='button';nav.append(previous,current,next);
  const source=el('p','データ：JP v'+model.version+(kind==='orbs'?' ／ '+FORM_GUIDE:''),'kbc-ref-muted');
  root.replaceChildren(heading,bar,status,region,nav,source,...model.warnings.map(w=>el('p',w,'kbc-ref-muted')));
  let i=0;
+ function orbGroups(rows){
+  const groups=new Map();
+  for(const row of rows){
+   const key=JSON.stringify([row.effect,row.target,row.name,row.support]);
+   const group=groups.get(key);
+   if(group)group.push(row);else groups.set(key,[row]);
+  }
+  return [...groups.values()];
+ }
+ function orbEntry(ranks){
+  const r=ranks[0],entry=el('li',null,'kbc-ref-orb-entry'),name=el('div',null,'kbc-ref-orb-name');
+  const icon=picture(r,db);if(icon)name.append(icon);
+  const title=el('div',null,'kbc-ref-orb-title');
+  title.append(el('strong',r.name));
+  const meta=el('div',null,'kbc-ref-orb-meta');
+  const suffix=r.name.match(/【([^】]+)】\s*$/)?.[1]?.trim();
+  const targetInTitle=suffix&&(suffix===r.target||suffix===orbTargetShort[r.target]);
+  if(!targetInTitle&&r.target!=='属性なし')meta.append(line(r.target));
+  if(r.support==='unsupported')meta.append(line('未実装'));
+  title.append(meta);name.append(title);
+  const quick=el('div',null,'kbc-ref-orb-quick');quick.append(line(r.grade+'級','kbc-ref-grade'),el('span',r.valueText));
+  const grades=el('dl',null,'kbc-ref-grades');
+  for(const option of ranks){
+   const rank=el('div',null,'kbc-ref-rank'),value=el('dd',option.valueText);
+   if(option.id!=null)value.append(line('ID '+option.id));
+   rank.append(el('dt',option.grade+'級'),value);grades.append(rank);
+  }
+  const info=details(ranks.length>1?'等級別の効果・計算':'効果と計算',[
+   ranks.length>1?grades:(r.id!=null?el('p','ID '+r.id,'kbc-ref-muted'):null),
+   r.description&&el('p',r.description),el('p',r.active+' ／ '+r.stacking),el('p',r.formula)
+  ]);
+  info.className='kbc-ref-orb-details';
+  entry.append(name,quick,info);
+  return entry;
+ }
+ function comboEntry(r){
+  const entry=el('li',null,'kbc-ref-combo-entry'),label=el('div',null,'kbc-ref-combo-label');
+  const name=el('strong',r.name),effect=el('div',null,'kbc-ref-combo-effect');
+  effect.append(el('span',r.description||r.category));
+  if(r.valueText&&r.valueText!=='効果量未収録')effect.append(line(r.valueText,'kbc-ref-combo-value'));
+  if(r.state!=='通常'){
+   const state=el('span',r.state,'kbc-ref-combo-state');
+   const requirement=r.requirements.map(q=>'本能'+(q.level==null?'':' Lv'+q.level)+'：'+q.character.name).join('／');
+   if(requirement){state.title=requirement;state.append(line('（'+requirement+'）','kbc-ref-sr'));}
+   effect.append(state);
+  }
+  label.append(name,effect);entry.append(label,comboIcons(r,db));
+  return entry;
+ }
  const cells=(r)=>{
   const name=el('span',null,'kbc-ref-name');name.append(el('strong',r.name));
   if(r.id!=null)name.append(line('ID '+r.id));
   if(r.support==='unsupported')name.append(line('未実装'));
-  if(kind==='orbs'){
-   const icon=picture(r,db);if(icon)name.prepend(icon);
-   return [name,line(r.target+' ／ '+r.grade),line(r.valueText,'kbc-ref-number'),details('効果と計算',[
-    el('p',r.description),el('p',r.active+' ／ '+r.stacking),el('p',r.formula)])];
-  }
-  if(kind==='combos'){
-   const info=el('div');info.append(line(r.description,'kbc-ref-number'),line(r.valueText));
-   return [name,info,names(r,db),details(r.state,[r.group&&el('p',r.group),...r.requirements.map(q=>{
-    const n=el('p',q.level!=null?'本能 Lv'+q.level+'：':'本能：');n.append(link(unitHref(q.character),q.character.name));return n;
-   }),el('p','編成の先頭5枠で条件を満たすキャラ・形態をそろえる。')])];
-  }
   const levels=el('ol');
   for(const l of r.levels){const row=el('li','Lv'+l.level+' ／ '+(l.np==null?'NP未収録':fmt.format(l.np)+' NP'));if(l.values)row.append(el('div',l.values));levels.append(row);}
   const unlock=r.combo!=null?link(comboHref(r.combo),'解放するコンボ（ID '+r.combo+'）'):null;
@@ -104,18 +173,21 @@ export async function mount(root,options={}){
  function render(){
   const unitId=params.get('unit');const filters={q:search.value,...Object.fromEntries([...controls].map(([k,n])=>[k,n.value]))};
   if(/^\d+$/.test(unitId??''))filters.unitId=+unitId;
-  const rows=selectRows(model,filters),max=Math.max(1,Math.ceil(rows.length/limit));i=Math.min(Math.max(i,0),max-1);
+  const filtered=selectRows(model,filters),rows=kind==='orbs'?orbGroups(filtered):filtered;
+  const max=Math.max(1,Math.ceil(rows.length/limit));i=Math.min(Math.max(i,0),max-1);
   body.replaceChildren(...rows.slice(i*limit,(i+1)*limit).map(row=>{
+   if(kind==='orbs')return orbEntry(row);
+   if(kind==='combos')return comboEntry(row);
    const tr=el('tr');for(const [index,cell] of cells(row).entries()){
     const td=el(index?'td':'th');if(!index)td.scope='row';td.append(cell);tr.append(td);
    }return tr;
   }));
-  status.textContent=rows.length?fmt.format(rows.length)+'件':'条件に合う項目がありません。';region.hidden=!rows.length;nav.hidden=max<=1;
+  status.textContent=rows.length?fmt.format(rows.length)+(kind==='orbs'&&rows.length!==filtered.length?'種・'+fmt.format(filtered.length)+'件（等級別）':'件'):'条件に合う項目がありません。';region.hidden=!rows.length;nav.hidden=max<=1;
   previous.disabled=i===0;next.disabled=i>=max-1;current.textContent=(i+1)+' / '+max;
  }
  const reset=()=>{i=0;render();};
  search.addEventListener('input',reset);for(const n of controls.values())n.addEventListener('change',reset);
  previous.addEventListener('click',()=>{i--;render();});next.addEventListener('click',()=>{i++;render();});
  render();
- return {model,destroy(){root.replaceChildren();root.classList.remove('kbc-ref-abilities');}};
+ return {model,destroy(){root.replaceChildren();root.classList.remove('kbc-ref-abilities');delete root.dataset.catalogKind;}};
 }

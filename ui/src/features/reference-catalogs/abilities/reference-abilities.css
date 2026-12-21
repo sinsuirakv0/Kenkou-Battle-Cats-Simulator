@@ -1,1 +1,111 @@
 .kbc-ref-abilities{min-width:0}.kbc-ref-abilities [hidden]{display:none!important}.kbc-ref-filters,.kbc-ref-pagination,.kbc-ref-name,.kbc-ref-members{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.kbc-ref-filters label{display:grid;gap:.2rem;min-width:0;font-size:.875rem}.kbc-ref-filters input,.kbc-ref-filters select{font:inherit;min-height:2.4rem;max-width:100%}.kbc-ref-filters input[type=search]{width:min(17rem,80vw)}.kbc-ref-overflow{max-width:100%;overflow:auto;border-radius:6px}.kbc-ref-table{width:100%;min-width:37rem;border-collapse:collapse;table-layout:auto}.kbc-ref-table :is(td,th){vertical-align:top;text-align:left!important;padding:.55rem .65rem;border-bottom:1px solid var(--border,#374151)}.kbc-ref-table p{margin:.4rem 0}.kbc-ref-table summary{cursor:pointer;min-height:1.6rem}.kbc-ref-muted{font-size:.8rem;color:var(--muted,#a0aec0)}.kbc-ref-table .kbc-ref-muted{display:block}.kbc-ref-number{font-variant-numeric:tabular-nums}.kbc-ref-members>a{display:inline-flex;align-items:center;gap:.25rem;flex-wrap:wrap}.kbc-ref-members img{object-fit:contain}.kbc-ref-pagination{margin-top:.65rem}.kbc-ref-pagination button{min-height:2.4rem}.kbc-ref-orb-icon{position:relative;display:inline-block;width:27px;height:27px}.kbc-ref-orb-icon>span{background-repeat:no-repeat;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}@media(max-width:640px){.kbc-ref-overflow{overscroll-behavior-inline:contain}.kbc-ref-table{font-size:.84rem}.kbc-ref-table :is(td,th){padding:.4rem}.kbc-ref-filters{gap:.35rem}.kbc-ref-filters label{flex:1 0 28%}.kbc-ref-filters label:first-child{flex-basis:100%}}
+
+/* Orbs and combos deliberately have no minimum-width scroll table. */
+.kbc-ref-abilities[data-catalog-kind] :is(.kbc-ref-compact-region,.kbc-ref-compact-list) { min-width: 0; }
+.kbc-ref-abilities[data-catalog-kind]:not([data-catalog-kind="talents"]) .kbc-ref-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  align-items: end;
+}
+.kbc-ref-abilities[data-catalog-kind]:not([data-catalog-kind="talents"]) .kbc-ref-filters :is(input,select) {
+  width: 100%;
+  min-width: 0;
+}
+.kbc-ref-compact-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border,#374151);
+  border-radius: .5rem;
+  overflow-wrap: anywhere;
+}
+.kbc-ref-compact-list > li {
+  padding: .45rem .65rem;
+  border-bottom: 1px solid var(--border,#374151);
+  min-width: 0;
+}
+.kbc-ref-compact-list > li:last-child { border-bottom: 0; }
+.kbc-ref-orb-entry {
+  display: grid;
+  align-items: center;
+  gap: .2rem .65rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.kbc-ref-orb-name,.kbc-ref-orb-quick { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.kbc-ref-orb-name .kbc-ref-orb-icon { flex: 0 0 27px; }
+.kbc-ref-orb-meta:empty { display: none; }
+.kbc-ref-orb-meta { display: flex; flex-wrap: wrap; gap: .35rem; }
+.kbc-ref-orb-quick { font-size: .875rem; }
+.kbc-ref-grade {
+  flex: none;
+  border: 1px solid var(--border,#374151);
+  border-radius: .25rem;
+  padding: 0 .22rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.kbc-ref-orb-details { grid-column: 1 / -1; min-width: 0; }
+.kbc-ref-orb-details summary { font-size: .83rem; min-height: 1.65rem; cursor: pointer; align-content: center; }
+.kbc-ref-orb-details p { margin: .35rem 0; font-size: .875rem; }
+.kbc-ref-grades { margin: .15rem 0 .4rem; }
+.kbc-ref-rank {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  gap: .35rem;
+  padding: .25rem 0;
+  border-top: 1px solid var(--border,#374151);
+  font-size: .875rem;
+}
+.kbc-ref-rank :is(dt,dd) { margin: 0; }
+.kbc-ref-rank dt { font-weight: 600; }
+.kbc-ref-rank .kbc-ref-muted { display: block; }
+.kbc-ref-combo-entry {
+  display: grid;
+  gap: .5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
+  align-items: center;
+}
+.kbc-ref-combo-label { display: grid; row-gap: .15rem; min-width: 0; }
+.kbc-ref-combo-effect { font-size: .875rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .4rem; }
+.kbc-ref-combo-value { font-variant-numeric: tabular-nums; color: var(--muted,#a0aec0); }
+.kbc-ref-combo-state { font-size: .78rem; color: var(--muted,#a0aec0); position: relative; }
+.kbc-ref-combo-icons { display: flex; flex-wrap: wrap; justify-content: end; gap: .2rem; list-style: none; margin: 0; padding: 0; }
+.kbc-ref-combo-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 2.375rem;
+  border-radius: .2rem;
+  background: var(--panel,#1e293b);
+  color: var(--muted,#a0aec0);
+}
+.kbc-ref-combo-icon img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--panel,#1e293b);
+  border-radius: inherit;
+}
+.kbc-ref-combo-icon:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.kbc-ref-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width:640px) {
+  .kbc-ref-abilities[data-catalog-kind]:not([data-catalog-kind="talents"]) .kbc-ref-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kbc-ref-abilities[data-catalog-kind="combos"] .kbc-ref-filters label:first-child { grid-column: 1 / -1; }
+  .kbc-ref-compact-list > li { padding: .4rem .45rem; }
+  .kbc-ref-orb-entry { grid-template-columns: minmax(0, 1fr); }
+  .kbc-ref-combo-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 45%); }
+  .kbc-ref-combo-icon { width: 2.05rem; height: 1.7rem; }
+}

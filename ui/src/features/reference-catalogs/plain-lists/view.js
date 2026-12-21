@@ -1,0 +1,124 @@
+const collator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
+const number=new Intl.NumberFormat('ja-JP');
+const config={
+  missions:['ミッション一覧','名前・ミッションID・報酬',['ID','ミッション','報酬']],
+  login:['スタンプ・ログインボーナス一覧','配布ID・報酬',['ID','スタンプ・ログインボーナス']],
+  packs:['課金パック一覧','パックID・商品名・内容',['ID','パック','内容']],
+};
+const ids={
+  missions:r=>r[0],
+  login:r=>r[0],
+  packs:r=>r[0],
+};
+const txt=(value)=>String(value??'').normalize('NFKC').trim();
+const normalized=(value)=>txt(value).toLocaleLowerCase('ja');
+const YBC_INFO='/information/appli/battlecats/purchase/android/';
+
+export function packPath(page,site=''){
+  return typeof page==='string'&&/^[A-Za-z0-9_]{1,70}$/.test(page)?site+YBC_INFO+page+'.html':null;
+}
+export function rewardText(row,itemNames){
+  const[c,id,n]=row;
+  const name=c===0||c===3?(itemNames[id]||'アイテム #'+id)
+    :c===1?'キャラ #'+id:c===2?'地図グループ #'+id:'報酬 #'+c+':'+id;
+  return name+' × '+number.format(n);
+}
+export function validateCatalog(data,kind){
+  const rev=/^[0-9a-f]{40}$/;
+  const isInt=x=>Number.isSafeInteger(x);
+  const isId=x=>isInt(x)&&x>=0;
+  const isReward=r=>Array.isArray(r)&&r.length===3&&r.every(isInt);
+  const isRewards=r=>Array.isArray(r)&&r.every(isReward);
+  if(!Object.hasOwn(config,kind)||data?.schema!==1||!rev.test(data.revision??'')||
+     !data.itemNames||!Array.isArray(data.rows)||data.rows.length>10000)throw new TypeError('不明な一覧データです。');
+  const seen=new Set();
+  for(const row of data.rows){
+    if(!Array.isArray(row)||!isId(row[0])||seen.has(row[0]))throw new TypeError('一覧IDが不正です。');
+    seen.add(row[0]);
+    const ok=kind==='missions'?row.length===3&&typeof row[1]==='string'&&isReward(row[2])
+      :kind==='login'?row.length===2&&Array.isArray(row[1])&&row[1].every(isRewards)
+      :row.length===5&&isInt(row[1])&&typeof row[2]==='string'&&(row[3]===null||packPath(row[3])!==null)&&isRewards(row[4]);
+    if(!ok)throw new TypeError('一覧行が不正です。');
+  }
+  return data;
+}
+
+export async function mount(container,{kind=container.dataset.plainCatalog,load,site='',packLabel=()=>null,packArchives}={}){
+  const [title,placeholder,headers]=config[kind]??[];
+  if(!title)throw new TypeError('一覧の種類を確認できません。');
+  const doc=container.ownerDocument;
+  function el(tag,text,parent){const item=doc.createElement(tag);if(text!=null)item.textContent=text;parent?.append(item);return item;}
+  function link(text,href,parent){const item=el('a',text,parent);item.href=href;return item;}
+  container.classList.add('reference-list');
+  container.replaceChildren();
+  el('h1',title,container);
+  const heading=el('label',null,container); heading.className='reference-search';
+  const search=el('input',null,heading);search.type='search';search.placeholder=placeholder;search.maxLength=160;search.setAttribute('aria-label',placeholder+'で検索');
+  const status=el('p','読み込み中…',container);status.setAttribute('role','status');
+  const table=el('table',null,container),head=el('tr',null,el('thead',null,table));
+  for(const header of headers)el('th',header,head).scope='col';
+  const body=el('tbody',null,table);
+  const more=el('button','さらに表示',container);more.hidden=true;more.type='button';
+  if(packArchives){
+    const group=el('details',null,container);
+    el('summary','公式告知で確認したパック',group);
+    packArchives(el('div',null,group));
+  }
+  let limit=50, records=[];
+  const cell=(tr,text,index)=>{const td=el('td',text,tr);td.dataset.label=headers[index];return td;};
+  function render(){
+    const terms=normalized(search.value).split(/\s+/).filter(Boolean);
+    const filtered=records.filter(r=>terms.every(t=>r.hay.includes(t)));
+    status.textContent=number.format(filtered.length)+'件';
+    body.replaceChildren();
+    for(const record of filtered.slice(0,limit)){
+      const tr=el('tr',null,body);
+      cell(tr,record.id,0);
+      const main=cell(tr,null,1);
+      if(kind==='login'){
+        const details=el('details',null,main);
+        el('summary',record.days.length+'日分の報酬',details);
+        const list=el('ol',null,details);
+        list.className='reference-days';
+        for(const day of record.days)el('li',day.length?day.join('、'):'報酬の記録なし',list);
+      }else if(kind==='packs'){
+        el('strong',record.name,main);
+        if(record.href)link('公式案内',record.href,main);
+        if(record.serverId>=0)el('small','案内ID '+record.serverId,main);
+        cell(tr,record.rewards.join('、')||'内容未収録',2);
+      }else{
+        el('strong',record.name,main);
+        cell(tr,record.rewards.join('、')||'報酬未収録',2);
+      }
+    }
+    table.hidden=!filtered.length;
+    more.hidden=filtered.length<=limit;
+  }
+  search.addEventListener('input',()=>{limit=50;render();});
+  more.addEventListener('click',()=>{limit+=50;render();});
+  try{
+    const {rows,itemNames,revision,approvedDocs}=validateCatalog(await load(kind),kind);
+    const approved=new Set(approvedDocs);
+    const reward=(r)=>rewardText(r,itemNames);
+    for(const row of rows){
+      const id=ids[kind](row);
+      let record, terms;
+      if(kind==='login'){
+        record={id,days:row[1].map(day=>day.map(reward))};
+        terms=['スタンプ ログインボーナス',...record.days.flat()];
+      }else if(kind==='packs'){
+        const candidate=packPath(row[3],site);
+        record={id,serverId:row[1],name:packLabel(row[3])||row[2]||'名称未収録',href:approved.has(candidate)?candidate:null,rewards:row[4].map(reward)};
+        terms=[record.serverId,record.name,row[2],row[3],...record.rewards];
+      }else{
+        record={id,name:row[1]||'名称未収録',rewards:row[2][0]<0||row[2][2]<=0?[]:[reward(row[2])]};
+        terms=[record.name,...record.rewards];
+      }
+      record.hay=normalized([id,...terms].join(' '));records.push(record);
+    }
+    records.sort((a,b)=>a.id-b.id||collator.compare(a.name??'',b.name??''));
+    render();
+    const note=el('small','日本版 統合データ · '+revision.slice(0,7),container);
+    note.className='reference-revision';
+  }catch{status.textContent='一覧データを読み込めませんでした。';table.hidden=true;}
+}
