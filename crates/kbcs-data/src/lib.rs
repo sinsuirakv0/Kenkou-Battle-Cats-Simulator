@@ -17,6 +17,7 @@ pub mod progression;
 pub mod releases;
 pub mod source;
 pub mod stage_materials;
+pub mod reference_backgrounds;
 pub mod stage_media;
 pub mod stages;
 pub mod storage;

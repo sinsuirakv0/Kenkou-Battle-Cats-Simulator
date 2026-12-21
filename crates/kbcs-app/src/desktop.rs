@@ -64,20 +64,38 @@ fn desktop_protocol(builder: WebViewBuilder<'_>, service: Service) -> WebViewBui
 
 const BATTLE_HELP: &str =
     "https://kbc-rakv0.pages.dev/information/appli/battlecats/help/index.html";
+const PACK_REFERENCE_LINKS: &[&str] = &[
+    "https://kbc-rakv0.pages.dev/information/appli/battlecats/purchase/android/rankup_1.html",
+    "https://kbc-rakv0.pages.dev/information/appli/battlecats/purchase/android/rare_ticket2_1.html",
+    "https://kbc-rakv0.pages.dev/information/appli/battlecats/purchase/android/otasuke_sale.html",
+    "https://kbc-rakv0.pages.dev/information/appli/battlecats/purchase/android/premium_sale.html",
+    "https://kbc-rakv0.pages.dev/information/appli/battlecats/purchase/android/platinum_ticket.html",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=anniversary-13-5-rare-cat",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=anniversary-13-5-thanks-1",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=anniversary-13-5-limited-1",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=anniversary-12-rare-cat",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=school-2023-gummy-cat",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=school-2022-gummy-cat",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=anniversary-10-rare-cat",
+    "https://kbc-rakv0.pages.dev/pages/shop-packs/?pack=anniversary-8-rare-cat",
+];
 fn open_battle_help(url: &str) {
-    if url == BATTLE_HELP {
-        // 対象を固定し、外部ヘルプだけを既定のブラウザで開く。
+    if let Some(approved) = std::iter::once(BATTLE_HELP)
+        .chain(PACK_REFERENCE_LINKS.iter().copied())
+        .find(|item| *item == url)
+    {
+        // 固定したKBCの公開資料だけを既定のブラウザで開く。
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             let _ = std::process::Command::new("explorer.exe")
-                .arg(BATTLE_HELP)
+                .arg(approved)
                 .creation_flags(0x08000000)
                 .spawn();
         }
         #[cfg(target_os = "macos")]
         let _ = std::process::Command::new("/usr/bin/open")
-            .arg(BATTLE_HELP)
+            .arg(approved)
             .spawn();
     }
 }

@@ -1,3 +1,4 @@
+import {packAcquisitionHtml} from './src/features/shop-packs/index.js';
 import {pictureBookHtml,isUnknownColumn} from './picture-book.js';
 import {rawTraitsHtml,battlePrecisionReasons,isUnsupported,partialCalculation,talentMaximum,unsupportedTalentHtml} from './effect-support.js';
 import {unitSheetHtml,unitInformationRow as information,unitStatHelp} from './src/features/units/sheet.js';
@@ -61,7 +62,7 @@ function sheet(form){
   const evolution=unit.evolution.find(value=>value.form===form.index);
   return unitSheetHtml(database,unit,profile,settings,
     information('説明','<span class="unit-description">'+escapeHtml(form.description)+'</span>',true)+
-    (form.index===0?information('入手条件',progressionHtml(unit.acquisition),true):'')+
+    (form.index===0?information('入手条件',progressionHtml(unit.acquisition)+packAcquisitionHtml(unit,{database}),true):'')+
     (evolution?information('進化条件',progressionHtml(evolution),true):'')+
     (last?information('排出ガチャ','<div id="unit-gacha-host"></div>',true):'')+
     (last&&(unit.talents.length||unit.orbSlots)?

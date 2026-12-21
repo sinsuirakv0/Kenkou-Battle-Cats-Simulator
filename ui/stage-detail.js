@@ -88,9 +88,29 @@ function saveState(){
   const pattern=selected&&stages.find(stage=>String(stage.index)===selected)?.patternSource;
   writeStageDetailParams(state,pattern);
 }
+let displayedMapBackground='',mapBackgroundRequest=0,backgroundCatalog;
+async function renderMapBackground(database,map,show){
+  const target=element('stage-map-background');if(!target)return;
+  const key=show&&map?.key?database.buildId+' '+database.revision+' '+map.key:'';
+  if(displayedMapBackground===key)return;
+  displayedMapBackground=key;const request=++mapBackgroundRequest;target.hidden=true;target.replaceChildren();if(!key)return;
+  try{
+    const [{loadBackgroundCatalog,sameBackgroundVersion,backgroundAssetUrl},{mountMapDetailPreview}]=await Promise.all([
+      import('/src/features/reference-catalogs/backgrounds/data.js'),import('/src/features/reference-catalogs/backgrounds/view.js'),
+    ]);
+    if(!backgroundCatalog||!sameBackgroundVersion(backgroundCatalog,database))backgroundCatalog=await loadBackgroundCatalog('map');
+    if(mapBackgroundRequest!==request||!sameBackgroundVersion(backgroundCatalog,database))return;
+    const catalog=backgroundCatalog,row=catalog.rows.find(r=>r.layout&&r.uses?.some(use=>use.map===map.key));if(!row)return;
+    mountMapDetailPreview(target,row,{assetUrl:path=>backgroundAssetUrl(catalog,path)});target.hidden=false;
+  }catch{
+    // 同じ版で照合できない場合は、ステージ詳細を背景プレビューなしで表示する。
+    if(mapBackgroundRequest===request)displayedMapBackground='';
+  }
+}
 function render(){
   const {map,database}=data,visible=selected===''?stages:stages.filter(stage=>String(stage.index)===selected);
   settings.seconds=!element('stage-time').checked;
+  void renderMapBackground(database,map,detailMode.checked);
   const simplified=!detailMode.checked,stats=element('stage-enemy-stats').checked;
   detailSettingsButton.hidden=simplified;
   const condition={...xpSettings,studyLevel:settings.studyLevel,treasure:settings.studyTreasureBonus};

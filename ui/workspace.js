@@ -21,6 +21,7 @@ export function initializeWorkspace(){
   navigation.querySelector('[data-page-reload]').addEventListener('click',()=>location.reload());
   const page=location.pathname.replace(/\/index\.html$/,'').split('/').filter(Boolean).at(-1)||'home';
   const events=page==='events';
+  const referenceCatalog=main.hasAttribute('data-reference-catalog');
   if(events)navigation.querySelector('[data-event-nav]').setAttribute('aria-current','page');
   const studioPages=['character-studio','stage-studio','studio-pack','studio-guide'];
   const forgeryPages=['forgery','nyanko-club-forgery'];
@@ -225,7 +226,7 @@ export function initializeWorkspace(){
     move('#enemy-capture-status',information);
   }
   for(const panel of [left.panel,right.panel]){const label=panel.querySelector('h2').textContent;panel.setAttribute('aria-label',label);panel.querySelector('.workspace-close').setAttribute('aria-label',label+'を閉じる');}
-  const profileEditor=studio||events||page.endsWith('-motion')||['formation','stage-play','stage-sortie','inventory','settings'].includes(page)?null:createSimulationSettings(right.content);
+  const profileEditor=referenceCatalog||studio||events||page.endsWith('-motion')||['formation','stage-play','stage-sortie','inventory','settings'].includes(page)?null:createSimulationSettings(right.content);
   window.addEventListener('kbcs:open-simulation-settings',()=>{state.right=true;if(compactLayout())state.left=false;store();apply();profileEditor?.open();});
   if(!settingsGroup.childElementCount)settingsGroup.remove();
   if(!left.content.childElementCount){
@@ -236,7 +237,7 @@ export function initializeWorkspace(){
     }
   }
   const displayButton=create('button','workspace-display-settings','表示設定');displayButton.type='button';displayButton.addEventListener('click',()=>openSiteSettings());right.content.append(displayButton);
-  const available={left:true,right:!events};
+  const available={left:!referenceCatalog,right:!events&&!referenceCatalog};
 
   function apply(){
     const compact=compactLayout();

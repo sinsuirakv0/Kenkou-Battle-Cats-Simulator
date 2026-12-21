@@ -1529,6 +1529,15 @@ impl Service {
             return Ok(Reply::json(crate::motion_pose::frames(model, &input)?));
         }
         ensure!(method == "GET", "未対応の操作です");
+        if path == "/api/reference-backgrounds" {
+            let mut query = url.query_pairs();
+            let (name, kind) = query.next().context("背景一覧の種別が必要です")?;
+            ensure!(name == "kind" && query.next().is_none(), "背景一覧の条件が不正です");
+            let database = Database::open(&self.root, &self.region)?;
+            return Ok(Reply::json(kbcs_data::reference_backgrounds::catalog(
+                &database, &self.root, &self.region, kind.as_ref(),
+            )?));
+        }
         if path == "/api/status" {
             let metadata = Database::open(&self.root, &self.region)
                 .and_then(|db| db.metadata())
