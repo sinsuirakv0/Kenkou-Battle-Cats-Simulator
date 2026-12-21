@@ -27,3 +27,7 @@
 .reference-list .reference-pack-archive li{padding:.25rem 0}
 .reference-list .reference-pack-archive p,.reference-list .reference-pack-archive small{display:block;margin:.16rem 0}
 .reference-list .reference-pack-archive a{display:inline-block;margin-inline-end:.48rem}
+
+.reference-list .reference-mission-conditions{padding-inline-start:1.18rem;margin:.25rem 0}
+.reference-list .reference-login-text{display:block;white-space:pre-line;line-height:1.28}
+.reference-list[data-plain-catalog=packs] th:last-child{width:50%}

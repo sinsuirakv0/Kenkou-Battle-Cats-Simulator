@@ -1,3 +1,4 @@
+import {rewardTotals,packGroups,renderMissionExtras} from './extras-view.js';
 const collator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
 const number=new Intl.NumberFormat('ja-JP');
 const config={
@@ -17,10 +18,10 @@ const YBC_INFO='/information/appli/battlecats/purchase/android/';
 export function packPath(page,site=''){
   return typeof page==='string'&&/^[A-Za-z0-9_]{1,70}$/.test(page)?site+YBC_INFO+page+'.html':null;
 }
-export function rewardText(row,itemNames){
+export function rewardText(row,itemNames,unitNames={}){
   const[c,id,n]=row;
   const name=c===0||c===3?(itemNames[id]||'アイテム #'+id)
-    :c===1?'キャラ #'+id:c===2?'地図グループ #'+id:'報酬 #'+c+':'+id;
+    :c===1?(unitNames[id]||'キャラ #'+id):c===2?'地図グループ #'+id:'報酬 #'+c+':'+id;
   return name+' × '+number.format(n);
 }
 export function validateCatalog(data,kind){
@@ -43,10 +44,11 @@ export function validateCatalog(data,kind){
   return data;
 }
 
-export async function mount(container,{kind=container.dataset.plainCatalog,load,site='',packLabel=()=>null,packArchives}={}){
+export async function mount(container,{kind=container.dataset.plainCatalog,load,loadExtras,loadUnitNames,site='',packLabel=()=>null,packArchives}={}){
   const [title,placeholder,headers]=config[kind]??[];
   if(!title)throw new TypeError('一覧の種類を確認できません。');
   const doc=container.ownerDocument;
+  const missionQuery=new URLSearchParams(doc.defaultView.location.search).get('mission');
   function el(tag,text,parent){const item=doc.createElement(tag);if(text!=null)item.textContent=text;parent?.append(item);return item;}
   function link(text,href,parent){const item=el('a',text,parent);item.href=href;return item;}
   container.classList.add('reference-list');
@@ -68,26 +70,57 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
   const cell=(tr,text,index)=>{const td=el('td',text,tr);td.dataset.label=headers[index];return td;};
   function render(){
     const terms=normalized(search.value).split(/\s+/).filter(Boolean);
-    const filtered=records.filter(r=>terms.every(t=>r.hay.includes(t)));
-    status.textContent=number.format(filtered.length)+'件';
+    const exact=kind==='missions'&&missionQuery&&search.value.trim()===missionQuery;
+    const filtered=records.filter(r=>exact?String(r.id)===missionQuery:terms.every(t=>r.hay.includes(t)));
+    const groups=kind==='packs'?packGroups(records).filter(g=>g.rows.some(r=>filtered.includes(r))):null;
+    status.textContent=groups?number.format(groups.length)+'件（'+number.format(groups.reduce((count,g)=>count+g.rows.length,0))+'商品）':number.format(filtered.length)+'件';
     body.replaceChildren();
+    if(groups){
+      for(const group of groups.slice(0,limit)){
+        const tr=el('tr',null,body),record=group.rows[0];
+        cell(tr,group.serverId>=0?group.serverId:'—',0);
+        const main=cell(tr,null,1),items=cell(tr,null,2);
+        const label=group.rows.find(r=>r.displayLabel)?.displayLabel;
+        el('strong',label||(group.rows.length===1?record.name:'パック #'+group.serverId),main);
+        const details=el('details',null,items);
+        details.open=terms.length>0;
+        el('summary',group.rows.length+'商品',details);
+        const list=el('ul',null,details);
+        list.className='reference-pack-archive';
+        for(const row of group.rows){
+          const li=el('li',null,list);
+          el('strong','#'+row.id+' '+row.product,li);
+          if(row.href)link('公式案内',row.href,li);
+          el('p',row.rewards.join('、')||'内容未収録',li);
+          for(const unit of row.units)link(unit.name,'/pages/unit-detail/?'+new URLSearchParams({id:unit.id,form:'f'}),li);
+        }
+      }
+      table.hidden=!groups.length;
+      more.hidden=groups.length<=limit;
+      return;
+    }
     for(const record of filtered.slice(0,limit)){
       const tr=el('tr',null,body);
       cell(tr,record.id,0);
       const main=cell(tr,null,1);
       if(kind==='login'){
         const details=el('details',null,main);
-        el('summary',record.days.length+'日分の報酬',details);
+        el('summary',record.repeat?'繰り返し報酬':record.days.length+'日分の報酬',details);
         const list=el('ol',null,details);
         list.className='reference-days';
-        for(const day of record.days)el('li',day.length?day.join('、'):'報酬の記録なし',list);
-      }else if(kind==='packs'){
-        el('strong',record.name,main);
-        if(record.href)link('公式案内',record.href,main);
-        if(record.serverId>=0)el('small','案内ID '+record.serverId,main);
-        cell(tr,record.rewards.join('、')||'内容未収録',2);
+        for(const [i,day] of record.days.entries()){
+          const li=el('li',day.length?day.join('、'):'報酬の記録なし',list);
+          if(record.texts?.[i])el('small',record.texts[i],li).className='reference-login-text';
+        }
+        el('strong',record.repeat?'記録分の内訳':'報酬合計',details);
+        el('p',record.totals.join('、')||'報酬の記録なし',details);
       }else{
-        el('strong',record.name,main);
+        if(record.extra){
+          const detail=el('details',null,main);
+          detail.open=missionQuery===String(record.id);
+          el('summary',record.name,detail);
+          renderMissionExtras(detail,record.extra,{el,link});
+        }else el('strong',record.name,main);
         cell(tr,record.rewards.join('、')||'報酬未収録',2);
       }
     }
@@ -99,19 +132,27 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
   try{
     const {rows,itemNames,revision,approvedDocs}=validateCatalog(await load(kind),kind);
     const approved=new Set(approvedDocs);
-    const reward=(r)=>rewardText(r,itemNames);
+    const [extras,unitDoc]=await Promise.all([loadExtras?.(kind),loadUnitNames?.()].map(p=>Promise.resolve(p).catch(()=>null)));
+    const data=(doc)=>doc?.revision===revision&&doc.records&&typeof doc.records==='object'?doc.records:{};
+    const enrich=data(extras),unitNames=data(unitDoc);
+    const reward=(r)=>rewardText(r,itemNames,unitNames);
+    if(kind==='missions'&&/^[0-9]{1,7}$/.test(missionQuery??''))search.value=missionQuery;
     for(const row of rows){
       const id=ids[kind](row);
       let record, terms;
       if(kind==='login'){
-        record={id,days:row[1].map(day=>day.map(reward))};
-        terms=['スタンプ ログインボーナス',...record.days.flat()];
+        const extra=enrich[id]??{};
+        record={id,days:row[1].map(day=>day.map(reward)),repeat:extra.repeat===true,
+          texts:extra.texts,totals:rewardTotals(row[1]).map(reward)};
+        terms=['スタンプ ログインボーナス',...record.days.flat(),...(record.texts??[])];
       }else if(kind==='packs'){
         const candidate=packPath(row[3],site);
-        record={id,serverId:row[1],name:packLabel(row[3])||row[2]||'名称未収録',href:approved.has(candidate)?candidate:null,rewards:row[4].map(reward)};
+        const displayLabel=packLabel(row[3]);
+        const units=row[4].filter(r=>r[0]===1&&typeof unitNames[r[1]]==='string').map(r=>({id:r[1],name:unitNames[r[1]]}));
+        record={id,product:row[2],displayLabel,units,serverId:row[1],name:displayLabel||row[2]||'名称未収録',href:approved.has(candidate)?candidate:null,rewards:row[4].map(reward)};
         terms=[record.serverId,record.name,row[2],row[3],...record.rewards];
       }else{
-        record={id,name:row[1]||'名称未収録',rewards:row[2][0]<0||row[2][2]<=0?[]:[reward(row[2])]};
+        record={id,extra:enrich[id],name:row[1]||'名称未収録',rewards:row[2][0]<0||row[2][2]<=0?[]:[reward(row[2])]};
         terms=[record.name,...record.rewards];
       }
       record.hay=normalized([id,...terms].join(' '));records.push(record);

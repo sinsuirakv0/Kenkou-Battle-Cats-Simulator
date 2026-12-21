@@ -11,4 +11,10 @@ async function load(kind){
   if(!response.ok)throw new Error('一覧データを読み込めませんでした。');
   return response.json();
 }
-if(target)void mount(target,{load});
+const extraResources={missions:new URL('./mission-extras.json',import.meta.url),login:new URL('./login-extras.json',import.meta.url)};
+const names=new URL('./unit-names.json',import.meta.url);
+async function extra(url){
+  const response=await fetch(url,{redirect:'error'});
+  return response.ok?response.json():null;
+}
+if(target)void mount(target,{load,loadExtras:kind=>extra(extraResources[kind]),loadUnitNames:()=>extra(names)});
