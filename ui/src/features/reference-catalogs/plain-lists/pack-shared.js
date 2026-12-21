@@ -1,3 +1,4 @@
+import {makePreviewLoader} from './preview-view.js';
 const jpy=new Intl.NumberFormat('ja-JP',{style:'currency',currency:'JPY',maximumFractionDigits:0});
 export async function openPackList(container,{mount,PACKS,PACK_OFFICIAL_INFO,platform,site,officialInfoHref,sourceHref,unitDetailHref}){
   const doc=container.ownerDocument;
@@ -46,5 +47,10 @@ export async function openPackList(container,{mount,PACKS,PACK_OFFICIAL_INFO,pla
     const response=await fetch(new URL('./unit-names.json',import.meta.url),{redirect:'error'});
     return response.ok?response.json():null;
   };
-  return mount(container,{load,loadUnitNames,site,packLabel:key=>labels.get(key),packArchives:element=>archive(element,PACKS.rows)});
+  const previewImage=makePreviewLoader('packs','desktop',async()=>{
+  const response=await fetch(new URL('./packs-previews.json',import.meta.url),{redirect:'error'});
+  if(!response.ok)return null;
+  return response.json();
+});
+  return mount(container,{load,loadUnitNames,previewImage,site,packLabel:key=>labels.get(key),packArchives:element=>archive(element,PACKS.rows)});
 }

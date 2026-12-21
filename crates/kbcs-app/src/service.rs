@@ -1637,6 +1637,7 @@ impl Service {
             "/api/catalog",
             "/api/enemies",
             "/api/stages",
+            "/api/stage-rewards",
             "/api/gacha",
             "/api/motion-effects",
             "/api/motion-choices",
@@ -1657,6 +1658,8 @@ impl Service {
                 "effects"
             } else if path == "/api/enemies" {
                 "enemies"
+            } else if path == "/api/stage-rewards" {
+                "stage-rewards"
             } else if path == "/api/stages" {
                 "stages"
             } else if path == "/api/gacha" {
@@ -1712,6 +1715,8 @@ impl Service {
                 kbcs_data::enemies::catalog(&database, &self.region)?
             } else if category == "gacha" {
                 kbcs_data::gacha::catalog(&database, &self.root)?
+            } else if category == "stage-rewards" {
+                kbcs_data::stages::reward_index(&database, &self.region)?
             } else if category == "stages" {
                 if let Some(map) = map.as_deref() {
                     kbcs_data::stages::catalog_map(&database, &self.region, Some(map))?

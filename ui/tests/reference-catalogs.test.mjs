@@ -4,12 +4,12 @@ import {readFile} from 'node:fs/promises';
 import {backgroundAssetUrl,loadBackgroundCatalog,sameBackgroundVersion} from '../src/features/reference-catalogs/backgrounds/data.js';
 import {scheduleRows} from '../src/features/reference-catalogs/events-media/index.js';
 const html=path=>readFile(new URL(path,import.meta.url),'utf8');
-test('ホームの一覧グリッドには9種類を重複なく掲載する', async()=>{
+test('ホームの一覧グリッドには11種類を重複なく掲載する', async()=>{
   const home=await html('../index.html');
   const menu=home.match(/<section aria-labelledby="reference-catalog-heading">[\s\S]*?<\/section>/)?.[0];
   const routes=[...menu.matchAll(/href="\/pages\/([^/]+)\//g)].map(([,id])=>id);
-  assert.deepEqual(new Set(routes),new Set(['talent-orbs','talents','combos','map-backgrounds','stage-backgrounds','bgm-list','shop-packs','mission-list','login-bonus-list']));
-  assert.equal(routes.length,9);
+  assert.deepEqual(new Set(routes),new Set(['talent-orbs','orb-slots','stage-rewards','talents','combos','map-backgrounds','stage-backgrounds','bgm-list','shop-packs','mission-list','login-bonus-list']));
+  assert.equal(routes.length,11);
   for(const id of routes)assert.match(await html('../pages/'+id+'/index.html'),/data-reference-catalog/);
 });
 test('背景一覧は現在の導入データに合わせ、画像を同じ版に固定する',async()=>{

@@ -1,3 +1,4 @@
+import {addPreviewOnOpen} from './preview-view.js';
 import {missionCategories,renderMissionTargets} from './targets-view.js';
 import {rewardTotals,packGroups,renderMissionExtras} from './extras-view.js';
 const collator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
@@ -45,7 +46,7 @@ export function validateCatalog(data,kind){
   return data;
 }
 
-export async function mount(container,{kind=container.dataset.plainCatalog,load,loadExtras,loadUnitNames,loadAudit,site='',packLabel=()=>null,packArchives}={}){
+export async function mount(container,{kind=container.dataset.plainCatalog,load,loadExtras,loadUnitNames,loadAudit,previewImage,site='',packLabel=()=>null,packArchives}={}){
   const [title,placeholder,headers]=config[kind]??[];
   if(!title)throw new TypeError('一覧の種類を確認できません。');
   const doc=container.ownerDocument;
@@ -103,7 +104,8 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
         el('strong',label||(group.rows.length===1?record.name:'パック #'+group.serverId),main);
         const details=el('details',null,items);
         details.open=terms.length>0;
-        el('summary',group.rows.length+'商品',details);
+        const summary=el('summary',group.rows.length+'商品',details);
+        addPreviewOnOpen(details,summary,group.serverId,previewImage);
         const list=el('ul',null,details);
         list.className='reference-pack-archive';
         for(const row of group.rows){
@@ -124,7 +126,8 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
       const main=cell(tr,null,1);
       if(kind==='login'){
         const details=el('details',null,main);
-        el('summary',record.repeat?'繰り返し報酬':record.days.length+'日分の報酬',details);
+        const summary=el('summary',record.repeat?'繰り返し報酬':record.days.length+'日分の報酬',details);
+        addPreviewOnOpen(details,summary,record.id,previewImage);
         if(record.grade)el('small','報酬グレード '+record.grade[1]+'（グループ '+record.grade[0]+'）',details);
         const list=el('ol',null,details);
         list.className='reference-days';

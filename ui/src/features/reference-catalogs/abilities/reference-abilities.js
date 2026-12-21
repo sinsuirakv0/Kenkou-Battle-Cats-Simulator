@@ -205,6 +205,7 @@ export async function mount(root,options={}){
  const reset=()=>{i=0;render();};
  search.addEventListener('input',reset);for(const n of controls.values())n.addEventListener('change',reset);
  previous.addEventListener('click',()=>{i--;render();});next.addEventListener('click',()=>{i++;render();});
+ if(kind==='orbs')heading.after(link('/pages/orb-slots/','本能玉装着枠一覧'));
  render();
  return {model,destroy(){root.replaceChildren();root.classList.remove('kbc-ref-abilities');delete root.dataset.catalogKind;}};
 }

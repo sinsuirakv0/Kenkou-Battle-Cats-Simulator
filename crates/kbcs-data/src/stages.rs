@@ -848,6 +848,48 @@ fn definition(database: &Database, region: &str, path: &str) -> Result<Value> {
     )
 }
 
+// 見出しと報酬の照合に必要な列だけ。原本は現在選択されたローカルDBに限る。
+pub fn reward_index(database: &Database, region: &str) -> Result<Value> {
+    let mut value = catalog_selection(database, region, None, None, true)?;
+    let retain = |row: &mut Value, fields: &[&str]| {
+        if let Some(row) = row.as_object_mut() {
+            row.retain(|key, _| fields.contains(&key.as_str()));
+        }
+    };
+    for map in value["maps"].as_array_mut().into_iter().flatten() {
+        retain(map, &["key", "name", "nativeMode", "acquisitionId"]);
+    }
+    if let Some(stages) = value["stages"].as_array_mut() {
+        stages.retain(|stage| {
+            stage["missing"] != true
+                && ["drops", "scoreRewards", "clearRewards"].iter().any(|key| {
+                    stage[*key].as_array().is_some_and(|rows| !rows.is_empty())
+                })
+        });
+        for stage in stages {
+            retain(stage, &[
+                "map", "index", "name", "abyss", "rewardMode", "rawRewards",
+                "drops", "scoreRewards", "clearRewards",
+            ]);
+            if stage["drops"].as_array().is_none_or(Vec::is_empty) {
+                if let Some(stage) = stage.as_object_mut() {
+                    stage.remove("rawRewards");
+                }
+            }
+            for drop in stage["drops"].as_array_mut().into_iter().flatten() {
+                retain(drop, &["id", "count", "kind", "weight", "sourceColumn", "chance"]);
+            }
+        }
+    }
+    if let Some(rewards) = value["rewards"].as_object_mut() {
+        for reward in rewards.values_mut() {
+            retain(reward, &["name", "unit", "evolution"]);
+        }
+    }
+    retain(&mut value, &["gameVersion", "buildId", "revision", "maps", "stages", "rewards"]);
+    Ok(value)
+}
+
 pub fn search_catalog(database: &Database, region: &str) -> Result<Value> {
     let mut value = catalog_selection(database, region, None, None, true)?;
     if let Some(stages) = value["stages"].as_array_mut() {

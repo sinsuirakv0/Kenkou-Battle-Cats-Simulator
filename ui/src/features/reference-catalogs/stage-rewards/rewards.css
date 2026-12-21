@@ -1,0 +1,27 @@
+.stage-reward-list{min-width:0;max-width:100%}
+.stage-reward-list h1{margin:.15rem 0 .65rem}
+.stage-reward-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:.4rem .75rem}
+.stage-reward-toolbar label{display:grid;gap:.2rem;flex:1 1 17rem;min-width:0}
+.stage-reward-toolbar input{min-width:0;width:100%;box-sizing:border-box}
+.stage-reward-list :is(input,button){font:inherit;min-height:2.15rem}
+.stage-reward-kinds,.stage-reward-pagination{display:flex;flex-wrap:wrap;gap:.3rem}
+.stage-reward-kinds button[aria-pressed=true]{border-color:var(--color-accent,#3b82f6);background:color-mix(in srgb,var(--color-accent,#3b82f6) 18%,transparent)}
+.stage-reward-status{margin:.55rem 0}
+.stage-reward-table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:left}
+.stage-reward-table :is(th,td){padding:.4rem .55rem;overflow-wrap:anywhere;vertical-align:top;border:1px solid var(--color-border,var(--line,#415065))}
+.stage-reward-table th{background:var(--color-surface,var(--surface,#18253a))}
+.stage-reward-table tr:nth-child(even){background:color-mix(in srgb,currentColor 4%,transparent)}
+.stage-reward-table small{display:block;color:var(--color-text-muted,var(--muted,inherit));margin-top:.15rem;font-size:.8em}
+.stage-reward-pagination{justify-content:flex-end;margin-top:.5rem}
+.stage-reward-list [hidden]{display:none}
+@media(max-width:620px){
+ .stage-reward-kinds{display:grid;width:100%;grid-template-columns:repeat(4,minmax(0,1fr))}
+ .stage-reward-kinds button{padding-inline:.15rem;min-height:2.5rem}
+ .stage-reward-table :is(table,tbody){display:block}
+ .stage-reward-table thead{position:absolute;clip-path:inset(50%);inline-size:1px;block-size:1px;overflow:hidden;white-space:nowrap}
+ .stage-reward-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--color-border,var(--line,#415065));margin-bottom:.3rem}
+ .stage-reward-table td{min-width:0;border:0;padding:.28rem .4rem}
+ .stage-reward-table td:nth-child(2){border-inline-start:1px solid var(--color-border,var(--line,#415065))}
+ .stage-reward-table td:last-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:.4rem;border-top:1px solid var(--color-border,var(--line,#415065))}
+ .stage-reward-table td:last-child small{flex:none;margin:0}
+}

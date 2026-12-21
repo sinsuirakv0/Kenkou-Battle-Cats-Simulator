@@ -1,3 +1,4 @@
+import {makePreviewLoader} from './preview-view.js';
 import {mount} from './view.js';
 const target=document.querySelector('[data-plain-catalog]');
 const resources={
@@ -18,4 +19,9 @@ async function extra(url){
   return response.ok?response.json():null;
 }
 const auditResources={missions:new URL('./mission-targets.json',import.meta.url),login:new URL('./login-grades.json',import.meta.url)};
-if(target)void mount(target,{load,loadExtras:kind=>extra(extraResources[kind]),loadUnitNames:()=>extra(names),loadAudit:kind=>extra(auditResources[kind])});
+const previewImage=makePreviewLoader('login','desktop',async()=>{
+  const response=await fetch(new URL('./login-previews.json',import.meta.url),{redirect:'error'});
+  if(!response.ok)return null;
+  return response.json();
+});
+if(target)void mount(target,{load,loadExtras:kind=>extra(extraResources[kind]),loadUnitNames:()=>extra(names),loadAudit:kind=>extra(auditResources[kind]),previewImage});
