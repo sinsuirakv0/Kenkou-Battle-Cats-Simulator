@@ -1,4 +1,5 @@
 import {addPreviewOnOpen} from './preview-view.js';
+import {requestedPackSku} from './unit-pack-links.js';
 import {missionCategories,renderMissionTargets} from './targets-view.js';
 import {rewardTotals,packGroups,renderMissionExtras} from './extras-view.js';
 const collator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
@@ -50,12 +51,16 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
   const [title,placeholder,headers]=config[kind]??[];
   if(!title)throw new TypeError('一覧の種類を確認できません。');
   const doc=container.ownerDocument;
-  const missionQuery=new URLSearchParams(doc.defaultView.location.search).get('mission');
+  const params=new URLSearchParams(doc.defaultView.location.search);
+  const missionQuery=params.get('mission');
+  const requestedSku=kind==='packs'?requestedPackSku(params):null;
   function el(tag,text,parent){const item=doc.createElement(tag);if(text!=null)item.textContent=text;parent?.append(item);return item;}
   function link(text,href,parent){const item=el('a',text,parent);item.href=href;return item;}
   container.classList.add('reference-list');
   container.replaceChildren();
   el('h1',title,container);
+  const browse=kind==='packs'?link('すべてのパックを表示','/pages/shop-packs/',container):null;
+  if(browse)browse.hidden=true;
   const heading=el('label',null,container); heading.className='reference-search';
   const search=el('input',null,heading);search.type='search';search.placeholder=placeholder;search.maxLength=160;search.setAttribute('aria-label',placeholder+'で検索');
   let category=-1;
@@ -80,19 +85,20 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
   for(const header of headers)el('th',header,head).scope='col';
   const body=el('tbody',null,table);
   const more=el('button','さらに表示',container);more.hidden=true;more.type='button';
-  if(packArchives){
-    const group=el('details',null,container);
-    el('summary','公式告知で確認したパック',group);
-    packArchives(el('div',null,group));
+  const archives=packArchives?el('details',null,container):null;
+  if(archives){
+    el('summary','公式告知で確認したパック',archives);
+    packArchives(el('div',null,archives));
   }
-  let limit=50, records=[], audit={};
+  let limit=50, records=[], audit={}, activeSku=null;
   const cell=(tr,text,index)=>{const td=el('td',text,tr);td.dataset.label=headers[index];return td;};
   function render(){
     const terms=normalized(search.value).split(/\s+/).filter(Boolean);
     const exact=kind==='missions'&&missionQuery&&search.value.trim()===missionQuery;
     const filtered=records.filter(r=>(category<0||r.target?.category===category)&&
       (exact?String(r.id)===missionQuery:terms.every(t=>r.hay.includes(t))));
-    const groups=kind==='packs'?packGroups(records).filter(g=>g.rows.some(r=>filtered.includes(r))):null;
+    const groups=kind==='packs'?(activeSku!==null?packGroups(records.filter(r=>r.id===activeSku))
+      :packGroups(records).filter(g=>g.rows.some(r=>filtered.includes(r)))):null;
     status.textContent=groups?number.format(groups.length)+'件（'+number.format(groups.reduce((count,g)=>count+g.rows.length,0))+'商品）':number.format(filtered.length)+'件';
     body.replaceChildren();
     if(groups){
@@ -103,7 +109,7 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
         const label=group.rows.find(r=>r.displayLabel)?.displayLabel;
         el('strong',label||(group.rows.length===1?record.name:'パック #'+group.serverId),main);
         const details=el('details',null,items);
-        details.open=terms.length>0;
+        details.open=activeSku!==null||terms.length>0;
         const summary=el('summary',group.rows.length+'商品',details);
         addPreviewOnOpen(details,summary,group.serverId,previewImage);
         const list=el('ul',null,details);
@@ -184,6 +190,12 @@ export async function mount(container,{kind=container.dataset.plainCatalog,load,
       record.hay=normalized([id,...terms].join(' '));records.push(record);
     }
     records.sort((a,b)=>a.id-b.id||collator.compare(a.name??'',b.name??''));
+    if(requestedSku!==null&&records.some(record=>record.id===requestedSku)){
+      activeSku=requestedSku;
+      browse.hidden=false;
+      heading.hidden=true;
+      if(archives)archives.hidden=true;
+    }
     render();
     const note=el('small','日本版 統合データ · '+revision.slice(0,7),container);
     note.className='reference-revision';

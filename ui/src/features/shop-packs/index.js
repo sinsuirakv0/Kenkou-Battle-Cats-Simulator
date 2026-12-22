@@ -1,4 +1,5 @@
 import {PACKS} from './data.js';
+import {packSkuForUnit} from '../reference-catalogs/plain-lists/unit-pack-links.js';
 import {KIND,STATUS,assertPacks,catalogPath,officialInfoHref,sourceHref,unitDetailHref,matchingAcquisition,filterPacks,parsePackFilters} from './schema.js';
 const jpy=new Intl.NumberFormat('ja-JP',{style:'currency',currency:'JPY',maximumFractionDigits:0});
 const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -9,8 +10,13 @@ const statusLabel=(row)=>STATUS[row.availability];
 
 export function packAcquisitionHtml(unit,{database=null,catalog=PACKS,basePath=null}={}){
   const items=matchingAcquisition(unit,database,catalog);
-  if(!items.length)return '';
   const base=typeof basePath==='string'&&/^\/pages\/[a-z0-9-]+\/$/.test(basePath)?basePath:null;
+  if(!items.length){
+    const sku=packSkuForUnit(unit,database);
+    if(sku===null)return '';
+    const path=(base??'/pages/shop-packs/')+'?'+new URLSearchParams({sku});
+    return '<p class="pack-acquisition"><a href="'+escape(path)+'">収録パックを見る</a></p>';
+  }
   const href=(item)=>base?base+new URLSearchParams({pack:item.id}).toString().replace(/^/,'?'):catalogPath(item);
   return '<p class="pack-acquisition">販売履歴：'+items.map(item=>'<a href="'+escape(href(item))+'">'+escape(item.reported?date(item.reported):item.label)+'</a>').join(' / ')+'</p>';
 }
