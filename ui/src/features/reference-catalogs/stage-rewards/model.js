@@ -49,20 +49,34 @@ export function conditionText(kind,value,alternative,limit){
  return label+(limits[limit]?'（'+limits[limit]+'）':'');
 }
 const norm=v=>String(v??'').normalize('NFKC').toLocaleLowerCase('ja').replace(/\s+/g,' ');
+// Interpret only explicit digit tokens as reward IDs and stage-shaped tokens as
+// full IDs. In particular, the Japanese long-vowel mark stays part of names.
+function rewardQuery(query){
+ const terms=[],stageIds=[],itemIds=[];
+ const rest=norm(query).trim().replace(/(^| )報酬(?: *: *| *)([0-9]+)(?= |$)/g,(_,space,id)=>{
+  itemIds.push(Number(id));return space;
+ });
+ for(const term of rest.split(' ').filter(Boolean)){
+  const id=term.replace(/[‐‑‒–—―−]/g,'-');
+  if(/^[a-z]+(?:[0-9]+|-[a-z]+)(?:-[a-z0-9]+)*-[0-9]+$/.test(id))stageIds.push(id);
+  else terms.push(term);
+ }
+ return {terms,stageIds,itemIds};
+}
 export function searchRows(index){
  if(index?.schemaVersion!==1||!name(index.gameVersion)||!name(index.revision)||!name(index.buildId)||!Array.isArray(index.stages))throw Error('報酬一覧の形式を確認できません。');
  return index.stages.flatMap(([map,stage,title,rows])=>{
   const target='/pages/stage-detail/?'+new URLSearchParams({map,stage:String(stage)});
   return rows.map(([id,count,kind,condition,alternative,limit])=>{
-   const item=index.items[id],mapName=index.maps[map];
-   return {id,count,kind,condition:conditionText(kind,condition,alternative,limit),item,mapName,stageName:title,target,
+   const item=index.items[id],mapName=index.maps[map],stageId=norm(map+'-'+stage);
+   return {id,count,kind,condition:conditionText(kind,condition,alternative,limit),item,mapName,stageName:title,stageId,target,
     search:norm([item,'報酬 '+id,mapName,map,map+'-'+stage,title].join(' '))};
   });
  });
 }
 export function filterRewards(rows,query,kind,offset=0,limit=40){
- const terms=norm(query).trim().split(' ').filter(Boolean);let count=0;const result=[];
- for(const row of rows)if((!kind||row.kind===kind)&&terms.every(term=>row.search.includes(term))){
+ const {terms,stageIds,itemIds}=rewardQuery(query);let count=0;const result=[];
+ for(const row of rows)if((!kind||row.kind===kind)&&itemIds.every(id=>row.id===id)&&stageIds.every(id=>row.stageId===id)&&terms.every(term=>row.search.includes(term))){
   if(count>=offset&&result.length<limit)result.push(row);++count;
  }
  return {rows:result,count};
