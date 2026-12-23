@@ -36,12 +36,27 @@ function markerControls(doc,layer,row,opts,bar){
  const ns='http://www.w3.org/2000/svg',svg=doc.createElementNS(ns,'svg');
  svg.setAttribute('viewBox','0 0 '+row.layout.width+' '+row.layout.height);svg.setAttribute('aria-hidden','true');
  svg.classList.add('kbc-bg-marker-lines');svg.style.display='none';layer.append(svg);
- const info=el(doc,'output','kbc-bg-marker-name');info.setAttribute('aria-live','polite');
+ const info=el(doc,'output','kbc-bg-marker-name');info.setAttribute('aria-live','polite');info.hidden=true;
+ // A generous hit area may overlap nearby dots at fit scale. Resolve a pointer
+ // to the closest visible centre, but preserve the focused button for keyboard use.
+ const showNearest=(event,fallback)=>{
+  const rect=layer.getBoundingClientRect();
+  if(!rect.width||!rect.height){info.textContent=fallback.name;return;}
+  let nearest=fallback,best=Infinity;
+  for(const p of points){
+   const dx=event.clientX-rect.left-p.x*rect.width/row.layout.width;
+   const dy=event.clientY-rect.top-p.y*rect.height/row.layout.height;
+   const distance=dx*dx+dy*dy;
+   if(distance<best){nearest=p;best=distance;}
+  }
+  info.textContent=nearest.name;
+ };
  const nodes=points.map(p=>{
-  const n=button(doc,'',()=>{info.textContent=p.name;});
+  const n=button(doc,'',event=>{if(event.detail===0)info.textContent=p.name;else showNearest(event,p);});
   n.className='kbc-bg-stage-marker';n.setAttribute('aria-label',p.name);n.title=p.name;
   n.style.left=p.x+'px';n.style.top=p.y+'px';n.hidden=true;
-  for(const ev of ['mouseenter','focus'])n.addEventListener(ev,()=>{info.textContent=p.name;});
+  n.addEventListener('focus',()=>{info.textContent=p.name;});
+  for(const ev of ['mouseenter','mousemove'])n.addEventListener(ev,event=>showNearest(event,p));
   layer.append(n);return n;
  });
  const pointBy=new Map(points.map(p=>[p.index,p]));
@@ -56,7 +71,7 @@ function markerControls(doc,layer,row,opts,bar){
   const label=el(doc,'label'),input=el(doc,'input');input.type='checkbox';input.addEventListener('change',()=>fn(input.checked));
   label.append(input,doc.createTextNode(text));bar.append(label);return input;
  };
- checkbox('ステージ位置',checked=>{for(const n of nodes)n.hidden=!checked;if(!checked)info.textContent='';});
+ checkbox('ステージ位置',checked=>{for(const n of nodes)n.hidden=!checked;info.hidden=!checked;if(!checked)info.textContent='';});
  if(svg.childElementCount)checkbox('接続線',checked=>{svg.style.display=checked?'':'none';});
  bar.append(info);
  return scale=>{for(const n of nodes)n.style.transform='translate(-50%, -50%) scale('+1/scale+')';};
