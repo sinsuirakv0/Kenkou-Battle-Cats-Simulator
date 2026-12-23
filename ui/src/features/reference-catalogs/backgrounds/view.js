@@ -1,4 +1,5 @@
 import {clampCamera,filterRows,isBackgroundPath,validLayout} from './model.js';
+import {mountCloudPreview} from './map-cloud025-preview.js';
 import {mountModelPreview} from './map-model-preview.js';
 let serial=0;
 const local=(u,b)=>u.origin!=="null"?u.origin===b.origin:u.protocol==="kbcs:"&&b.protocol==="kbcs:"&&u.host==="localhost"&&b.host===u.host;
@@ -63,7 +64,7 @@ function markerControls(doc,layer,row,opts,bar){
 function openViewer(doc,row,part,opts,anchor,modelChoice=null){
  const viewport=el(doc,'div','kbc-bg-viewport');viewport.tabIndex=0;viewport.setAttribute('aria-label','拡大画像。矢印で移動、プラスとマイナスで拡大縮小、0で全体');
  const layer=el(doc,'div','kbc-bg-layer'), dlg=el(doc,'dialog','kbc-bg-viewer');
- const title=el(doc,'h2','',row.name+(modelChoice?' / '+modelChoice.label+'（背景演出なし）':part?' / '+part.label:''));title.id='kbc-bg-overlay-'+(++serial);dlg.setAttribute('aria-labelledby',title.id);
+ const title=el(doc,'h2','',row.name+(modelChoice?' / '+modelChoice.label+(modelChoice.key==='Map025Clouds'?'':'（背景演出なし）'):part?' / '+part.label:''));title.id='kbc-bg-overlay-'+(++serial);dlg.setAttribute('aria-labelledby',title.id);
  const bar=el(doc,'div','kbc-bg-tools'), status=el(doc,'output','kbc-bg-muted');status.setAttribute('aria-live','polite');
  let size={w:0,h:0}, view={w:0,h:0}, camera={x:0,y:0,scale:1}, min=1, max=16;
  let stopModel;const pointers=new Map();let resize, updateMarkers, suppressPointerClick=false;
@@ -102,7 +103,8 @@ function openViewer(doc,row,part,opts,anchor,modelChoice=null){
  viewport.addEventListener('keydown',e=>{const step=e.shiftKey?140:45;const fn=({'ArrowLeft':()=>pan(step,0),'ArrowRight':()=>pan(-step,0),'ArrowUp':()=>pan(0,step),'ArrowDown':()=>pan(0,-step),'+':()=>zoom(1.3),'=':()=>zoom(1.3),'-':()=>zoom(1/1.3),'0':fit})[e.key];if(fn){e.preventDefault();fn();}});
  let outside=false;dlg.addEventListener('pointerdown',e=>outside=e.target===dlg); dlg.addEventListener('click',e=>{if(outside&&e.target===dlg)dlg.close();});
  dlg.addEventListener('close',()=>{stopModel?.();resize?.disconnect();dlg.remove();anchor?.focus();},{once:true});
- if(modelChoice){stopModel=mountModelPreview(layer,modelChoice,path=>asset(path,opts,doc),next=>{size=next;fit();});}
+ if(modelChoice?.key==='Map025Clouds'){stopModel=mountCloudPreview(layer,bar,path=>asset(path,opts,doc),next=>{size=next;fit();},{cors:false});}
+ else if(modelChoice){stopModel=mountModelPreview(layer,modelChoice,path=>asset(path,opts,doc),next=>{size=next;fit();});}
  else if(part){const im=picture(doc,part.path,opts,false);layer.append(im);if(im.tagName==='IMG'){const ready=()=>{size={w:im.naturalWidth,h:im.naturalHeight};fit();};im.addEventListener('load',ready,{once:true});if(im.complete)ready();}}
  else {size={w:row.layout.width,h:row.layout.height};layer.append(board(doc,row,opts,false));updateMarkers=markerControls(doc,layer,row,opts,bar);}
  dlg.showModal();fit();viewport.focus();
@@ -128,7 +130,7 @@ function thumbs(doc,row,opts,whole){
  const imageButton=(n,p)=>{const b=button(doc,'',()=>openViewer(doc,row,p,opts,b));b.className='kbc-bg-thumb';b.setAttribute('aria-label',row.name+' '+(p?.label??'全体')+'を拡大');b.append(n,el(doc,'small','',p?.label??'全体を拡大'));return b;};
  if(whole&&validLayout(row.parts,row.layout))container.append(imageButton(board(doc,row,opts,true)));
  else {if(whole)container.append(el(doc,'div','kbc-bg-muted','全体配置は未確認'));for(const p of row.parts)container.append(imageButton(picture(doc,p.path,opts),p));if(!row.parts.length)container.append(el(doc,'span','kbc-bg-muted','画像未収録'));}
- if(whole)for(const choice of row.modelPreviews??[]){const b=button(doc,choice.label+'（背景演出なし）',()=>openViewer(doc,row,null,opts,b,choice));b.className='kbc-bg-thumb';container.append(b);}
+ if(whole)for(const choice of row.modelPreviews??[]){const b=button(doc,choice.label+(choice.key==='Map025Clouds'?'':'（背景演出なし）'),()=>openViewer(doc,row,null,opts,b,choice));b.className='kbc-bg-thumb';container.append(b);}
  return container;
 }
 export function mount(container,options){
