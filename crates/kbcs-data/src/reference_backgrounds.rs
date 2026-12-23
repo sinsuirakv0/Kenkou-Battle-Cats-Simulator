@@ -29,6 +29,53 @@ fn map_header_id(header: &str) -> Option<u16> {
     Some(id)
 }
 
+// MapData coordinate rows are ordered by the zero-based map pattern.
+fn map_pattern(header: &str) -> Option<usize> {
+    header.trim_start_matches('\u{feff}').lines().filter(|line| !line.trim().is_empty())
+        .nth(1)?.split("//").next()?.split(',').next()?.trim().parse().ok()
+}
+#[derive(Debug,PartialEq,Eq)]
+struct CoordinatePattern {
+    coordinates: Vec<(i32,i32)>,
+    native_lines: bool,
+    native_markers: bool,
+}
+fn stage_coordinate_pattern(raw: &str, pattern: usize) -> Option<CoordinatePattern> {
+    let mut rows=raw.trim_start_matches('\u{feff}').lines()
+        .filter_map(|line| {
+            let body=line.split("//").next()?.trim().trim_end_matches(',').trim();
+            (!body.is_empty()).then_some(body)
+        });
+    let read=|row:&str| row.split(',').map(|cell|cell.trim().parse::<i32>())
+        .collect::<Result<Vec<_>,_>>().ok();
+    let header=read(rows.next()?)?;
+    // Original 16.1.1 FUN_008128ac: header RGB, default group lines,
+    // optional default marker bit (true when absent), group override fields 1 and 2.
+    if !(4..=5).contains(&header.len()) || header[..3].iter().any(|&v| !(0..=255).contains(&v)) { return None; }
+    if pattern>255 { return None; }
+    for p in 0..=pattern {
+        let group=read(rows.next()?)?;
+        if !(1..=3).contains(&group.len()) || !(1..=500).contains(&group[0]) {return None;}
+        let native_lines=group.get(1).copied().unwrap_or(header[3])!=0;
+        let native_markers=group.get(2).copied().or_else(||header.get(4).copied()).unwrap_or(1)!=0;
+        let mut coordinates=Vec::with_capacity(group[0] as usize);
+        for _ in 0..group[0] {
+            let fields=read(rows.next()?)?;
+            if fields.len()<2 { return None; }
+            coordinates.push((fields[0],fields[1]));
+        }
+        if p==pattern { return Some(CoordinatePattern{coordinates,native_lines,native_markers}); }
+    }
+    None
+}
+fn stage_connection_edges(id:u16, shown:&BTreeSet<i64>, native_lines:bool)->Vec<[i64;2]> {
+    if !native_lines {return Vec::new();}
+    // FUN_007e2848 draws adjacent i→i+1, and Demon map30 excludes i>=46.
+    // Catalog deliberately shows all eligible stages, not player-specific unlocked progression.
+    shown.iter().copied().filter(|&i| (id!=30||i<46)&&shown.contains(&(i+1)))
+        .map(|i|[i,i+1]).collect()
+}
+
 #[derive(Clone, Copy)]
 struct Placement {
     sheet: u8,
@@ -98,7 +145,7 @@ fn map_layout(placements: &[Placement], mut load_crop: impl FnMut(u8,usize)->Opt
         Some(json!({"part":format!("{:02}",p.sheet),"x":x,"y":y,"width":w,"height":h,"crop":crop}))
     }).collect::<Option<Vec<_>>>()?;
     (width<=100_000 && height<=100_000)
-        .then_some(json!({"width":width,"height":height,"layers":layers}))
+        .then_some(json!({"width":width,"height":height,"layers":layers,"originX":min_x,"originY":min_y}))
 }
 
 pub fn catalog(database: &Database, root: &Path, region: &str, kind:&str) -> Result<Value> {
@@ -122,16 +169,18 @@ pub fn catalog(database: &Database, root: &Path, region: &str, kind:&str) -> Res
             .ok().and_then(|bytes|String::from_utf8(bytes).ok());
         let layouts=load_local("Data/MapData_Image.tsv").map(|raw|placement_rows(&raw)).unwrap_or_default();
         let mut uses=BTreeMap::<u16,Vec<Value>>::new();
+        let mut patterns=BTreeMap::<u16,Vec<(i64,String,usize)>>::new();
         let mut maps=conn.prepare_cached(
-            "SELECT m.series,m.map_index,m.name,substr(CAST(f.bytes AS TEXT),1,2048)
+            "SELECT m.series,m.map_index,m.name,substr(CAST(f.bytes AS TEXT),1,2048),m.id
              FROM stage_map m JOIN source_file f ON f.path=m.source_path
              WHERE m.region=?1 AND m.series <> 'EX' AND m.source_path LIKE 'Data/MapStageData%.csv' ORDER BY m.id")?;
-        let input=maps.query_map([region],|r| Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))?;
+        let input=maps.query_map([region],|r| Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?)))?;
         for entry in input {
-            let (series,index,name,source)=entry?;
+            let (series,index,name,source,map_id)=entry?;
             let key=crate::stages::map_key(&series,index);
             if let Some(id)=map_header_id(&source) {
                 uses.entry(id).or_default().push(json!({"map":key,"name":name,"series":series}));
+                if let Some(pattern)=map_pattern(&source) { patterns.entry(id).or_default().push((map_id,key,pattern)); }
             }
         }
         let mut resolved=BTreeMap::new();
@@ -155,9 +204,33 @@ pub fn catalog(database: &Database, root: &Path, region: &str, kind:&str) -> Res
                 resolved.insert(id,layout);
             }
         }
+        let mut marker_rows=BTreeMap::<u16,BTreeMap<String,Value>>::new();
+        let mut names=conn.prepare_cached("SELECT stage_index,name FROM stage WHERE region=?1 AND map_id=?2 ORDER BY stage_index")?;
+        for (id, maps) in patterns {
+            if version.as_str()!="16.1.1" && !(version.as_str()=="16.0.3"&&id==39) {continue;}
+            let Some(layout)=resolved.get(&id) else {continue;};
+            let (Some(ox),Some(oy),Some(w),Some(h))=(layout["originX"].as_i64(),layout["originY"].as_i64(),layout["width"].as_i64(),layout["height"].as_i64()) else {continue;};
+            let Some(raw)=load_local(&format!("Data/MapData_{id:03}.csv")) else {continue;};
+            for (map_id,key,pattern) in maps {
+                let Some(parsed)=stage_coordinate_pattern(&raw,pattern) else {continue;};
+                let coords=parsed.coordinates;
+                let stage_names=names.query_map(rusqlite::params![region,map_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                if stage_names.len()!=coords.len() || stage_names.iter().enumerate().any(|(i,(idx,name))|*idx!=i as i64 || name.trim().is_empty()) {continue;}
+                let expected_count=coords.len();let mut points=Vec::new();let mut shown=BTreeSet::new();
+                for ((x,y),(index,name)) in coords.into_iter().zip(stage_names) {
+                    if x==0&&y==0 {continue;}
+                    let (x,y)=(i64::from(x)-ox,i64::from(y)-oy);
+                    if x<0||y<0||x>=w||y>=h {continue;}
+                    shown.insert(index);points.push(json!({"index":index,"x":x,"y":y,"name":name}));
+                }
+                let lines=stage_connection_edges(id,&shown,parsed.native_lines);
+                if points.len()==expected_count&&!points.is_empty(){marker_rows.entry(id).or_default().insert(key,json!({"points":points,"lines":lines,"nativeMarkers":parsed.native_markers,"nativeLines":parsed.native_lines}));}
+            }
+        }
         parts.into_iter().map(|(id,parts)| {
             json!({"id":id,"name":format!("マップ背景 {id:03}"),"parts":parts,"layout":resolved.remove(&id),
-                "uses":uses.remove(&id).unwrap_or_default(),"usesScope":"catalog"})
+                "uses":uses.remove(&id).unwrap_or_default(),"usesScope":"catalog","stageMarkers":marker_rows.remove(&id).unwrap_or_default()})
         }).collect::<Vec<_>>()
     } else {
         let table=database.stored_source("Data/bg.csv")?.context("ステージ背景定義は未収録です")?.3;
@@ -201,8 +274,19 @@ pub fn catalog(database: &Database, root: &Path, region: &str, kind:&str) -> Res
                 "hasTop":fields[14]==Some(1),"sceneSource":effects.contains(&format!("Data/bg{id:03}.json")),"parts":parts,"uses":uses.remove(&id).unwrap_or_default()}))
         }).collect::<Vec<_>>()
     };
+    // Only identify original local chapter image references. JS consumes them only at
+    // the audited exact source pin, and does not mix archives or invent map geometry.
+    let mut legacy_chapter_parts=Vec::new();
+    if kind=="map" && region=="jp" {
+        let mut q=conn.prepare_cached("SELECT path FROM asset_reference WHERE path=?1 UNION SELECT path FROM source_file WHERE path=?1")?;
+        for path in ["Image/img018.png","Image/img019_ja.png","Image/img030.png",
+            "Image/img018_w.png","Image/img019_w.png","Image/img030_w.png",
+            "Image/img018_space.png","Image/img019_space.png","Image/img030_space.png"] {
+            if q.exists([path])? { legacy_chapter_parts.push(path); }
+        }
+    }
     Ok(json!({"schemaVersion":1,"region":region,"gameVersion":version,"buildId":build,
-        "revision":revision,"kind":kind,"rows":rows}))
+        "revision":revision,"kind":kind,"rows":rows,"legacyChapterParts":legacy_chapter_parts}))
 }
 
 #[cfg(test)]
@@ -241,6 +325,7 @@ mod tests {
         ")?;
         for (key, raw) in [
             ("Data/MapStageDataND_000.csv","39,247,-1,-1,-1,\n0,"),
+            ("Data/MapData_039.csv","20,20,21,1, // RGB・点線\n1\n640,580"),
             ("Data/MapStageDataV_012.csv","47,-1,-1,-1,-1,\n0,"),
             ("Data/MapStageDataRE_001.csv","39,-1,-1,-1,-1,\n0,"),
             ("Data/MapData_Image.tsv","MapID\t画像番号\t1:MapPNG\t1:配置x\t1:配置y\t1:使用imgcutID\n39\t-1\t0\t0\t0\t0\n47\t45\t0\t10\t20\t0\t1\t90\t20\t0"),
@@ -257,6 +342,8 @@ mod tests {
         assert_eq!(map["gameVersion"],"16.1.1");
         assert_eq!(map["rows"][0]["layout"]["height"],1198);
         assert_eq!(map["rows"][0]["uses"][0]["map"],"ND000");
+        assert_eq!(map["rows"][0]["stageMarkers"]["ND000"]["points"],json!([{"index":0,"x":640,"y":580,"name":"Fixture stage"}]));
+        assert_eq!(map["rows"][0]["stageMarkers"]["ND000"]["lines"],json!([]));
         assert_eq!(map["rows"][0]["uses"].as_array().unwrap().len(),1);
         assert_eq!(map["rows"][2]["id"],47);
         assert_eq!(map["rows"][2]["parts"][1]["path"],"Map/map045_01.png");
@@ -274,6 +361,27 @@ mod tests {
         assert_eq!(stage["rows"][1]["uses"].as_array().unwrap().len(),1);
         assert_eq!(stage["rows"][1]["uses"][0]["alternate"],true);
         Ok(())
+    }
+
+    #[test]
+    fn original_coordinate_flags_and_adjacency() {
+        let ordinary="76,93,85,1,\n3,\n10,20\n30,40\n50,60";
+        let p=stage_coordinate_pattern(ordinary,0).unwrap();
+        assert!(p.native_lines&&p.native_markers);
+        assert_eq!(p.coordinates,vec![(10,20),(30,40),(50,60)]);
+        let shown=BTreeSet::from([0,1,2]);
+        assert_eq!(stage_connection_edges(4,&shown,p.native_lines),vec![[0,1],[1,2]]);
+        let disabled="76,93,85,0,\n2\n10,20\n30,40";
+        let p=stage_coordinate_pattern(disabled,0).unwrap();
+        assert!(!p.native_lines&&p.native_markers);
+        assert!(stage_connection_edges(0,&shown,p.native_lines).is_empty());
+        let overridden="0,0,0,0\n2,1,0\n10,20\n30,40\n1,0,1\n88,99";
+        let p=stage_coordinate_pattern(overridden,0).unwrap();
+        assert!(p.native_lines&&!p.native_markers);
+        let q=stage_coordinate_pattern(overridden,1).unwrap();
+        assert!(!q.native_lines&&q.native_markers);
+        assert_eq!(stage_connection_edges(30,&BTreeSet::from([45,46,47,48]),true),vec![[45,46]]);
+        assert!(stage_connection_edges(4,&BTreeSet::from([0,2]),true).is_empty());
     }
 
     #[test]

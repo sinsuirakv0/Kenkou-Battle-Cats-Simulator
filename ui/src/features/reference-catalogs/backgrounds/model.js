@@ -1,6 +1,6 @@
 const num=(x)=>Number.isSafeInteger(x)&&x>=0;
 const cmp=(a,b)=>Number(a.id)-Number(b.id)||String(a.id).localeCompare(String(b.id),'ja');
-const assets=/^(?:Map\/map\d{3}_\d{2}\.png|Image\/bg\d+(?:_\d+)?\.png)$/;
+const assets=/^(?:Map\/map\d{3}_\d{2}\.png|Image\/bg\d+(?:_\d+)?\.png|Image\/img(?:018|030)(?:_w|_space)?\.png|Image\/img019_(?:ja|w|space)\.png)$/;
 export const isBackgroundPath=p=>typeof p==='string'&&assets.test(p);
 export function buildMapBackgroundRows(paths,verified={}){
  const groups=new Map();

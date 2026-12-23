@@ -1,4 +1,5 @@
 import {clampCamera,filterRows,isBackgroundPath,validLayout} from './model.js';
+import {mountModelPreview} from './map-model-preview.js';
 let serial=0;
 const local=(u,b)=>u.origin!=="null"?u.origin===b.origin:u.protocol==="kbcs:"&&b.protocol==="kbcs:"&&u.host==="localhost"&&b.host===u.host;
 const el=(doc,tag,cls='',text='')=>{const node=doc.createElement(tag);node.className=cls;node.textContent=text;return node;};
@@ -22,18 +23,51 @@ function picture(doc,path,opts,lazy=true,crop){
  im.style.visibility='hidden';im.addEventListener('load',ready,{once:true});if(im.complete&&im.naturalWidth)ready();return clip;
 }
 function board(doc,row,opts,lazy){
- const n=el(doc,'div','kbc-bg-board');n.style.aspectRatio=row.layout.width+'/'+row.layout.height;n.style.setProperty('--kbc-bg-ratio',String(row.layout.width/row.layout.height));
+ const n=el(doc,'div','kbc-bg-board');n.style.aspectRatio=row.layout.width+'/'+row.layout.height;n.style.setProperty('--kbc-bg-ratio',String(row.layout.width/row.layout.height));if(/^#[0-9a-f]{6}$/i.test(row.layout.backgroundColor??''))n.style.backgroundColor=row.layout.backgroundColor;
  for(const box of row.layout.layers){const p=row.parts.find(x=>x.id===box.part),im=picture(doc,p.path,opts,lazy,box.crop);im.style.left=100*box.x/row.layout.width+'%';im.style.top=100*box.y/row.layout.height+'%';im.style.width=100*box.width/row.layout.width+'%';im.style.height=100*box.height/row.layout.height+'%';n.append(im);}
  return n;
 }
-function openViewer(doc,row,part,opts,anchor){
+function markerControls(doc,layer,row,opts,bar){
+ const selected=row.stageMarkers?.[opts.mapKey];if(!selected||!row.layout||!Array.isArray(selected.points))return null;
+ const points=selected.points.filter(p=>Number.isSafeInteger(p.index)&&p.index>=0&&typeof p.name==='string'&&p.name
+  &&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.y>=0&&p.x<row.layout.width&&p.y<row.layout.height);
+ if(!points.length||new Set(points.map(p=>p.index)).size!==points.length)return null;
+ const ns='http://www.w3.org/2000/svg',svg=doc.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 '+row.layout.width+' '+row.layout.height);svg.setAttribute('aria-hidden','true');
+ svg.classList.add('kbc-bg-marker-lines');svg.style.display='none';layer.append(svg);
+ const info=el(doc,'output','kbc-bg-marker-name');info.setAttribute('aria-live','polite');
+ const nodes=points.map(p=>{
+  const n=button(doc,'',()=>{info.textContent=p.name;});
+  n.className='kbc-bg-stage-marker';n.setAttribute('aria-label',p.name);n.title=p.name;
+  n.style.left=p.x+'px';n.style.top=p.y+'px';n.hidden=true;
+  for(const ev of ['mouseenter','focus'])n.addEventListener(ev,()=>{info.textContent=p.name;});
+  layer.append(n);return n;
+ });
+ const pointBy=new Map(points.map(p=>[p.index,p]));
+ for(const edge of Array.isArray(selected.lines)?selected.lines:[]){
+  if(!Array.isArray(edge)||edge.length!==2||edge[0]===edge[1])continue;
+  const a=pointBy.get(edge[0]),b=pointBy.get(edge[1]);if(!a||!b)continue;
+  const line=doc.createElementNS(ns,'line');
+  for(const [key,value] of Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#e5e7eb','stroke-width':'2','vector-effect':'non-scaling-stroke'}))line.setAttribute(key,value);
+  svg.append(line);
+ }
+ const checkbox=(text,fn)=>{
+  const label=el(doc,'label'),input=el(doc,'input');input.type='checkbox';input.addEventListener('change',()=>fn(input.checked));
+  label.append(input,doc.createTextNode(text));bar.append(label);return input;
+ };
+ checkbox('ステージ位置',checked=>{for(const n of nodes)n.hidden=!checked;if(!checked)info.textContent='';});
+ if(svg.childElementCount)checkbox('接続線',checked=>{svg.style.display=checked?'':'none';});
+ bar.append(info);
+ return scale=>{for(const n of nodes)n.style.transform='translate(-50%, -50%) scale('+1/scale+')';};
+}
+function openViewer(doc,row,part,opts,anchor,modelChoice=null){
  const viewport=el(doc,'div','kbc-bg-viewport');viewport.tabIndex=0;viewport.setAttribute('aria-label','拡大画像。矢印で移動、プラスとマイナスで拡大縮小、0で全体');
  const layer=el(doc,'div','kbc-bg-layer'), dlg=el(doc,'dialog','kbc-bg-viewer');
- const title=el(doc,'h2','',row.name+(part?' / '+part.label:''));title.id='kbc-bg-overlay-'+(++serial);dlg.setAttribute('aria-labelledby',title.id);
+ const title=el(doc,'h2','',row.name+(modelChoice?' / '+modelChoice.label+'（背景演出なし）':part?' / '+part.label:''));title.id='kbc-bg-overlay-'+(++serial);dlg.setAttribute('aria-labelledby',title.id);
  const bar=el(doc,'div','kbc-bg-tools'), status=el(doc,'output','kbc-bg-muted');status.setAttribute('aria-live','polite');
  let size={w:0,h:0}, view={w:0,h:0}, camera={x:0,y:0,scale:1}, min=1, max=16;
- const pointers=new Map();let resize;
- const commit=()=>{camera=clampCamera(camera,view,size);layer.style.transform='translate('+camera.x+'px,'+camera.y+'px) scale('+camera.scale+')';status.value=Math.round(camera.scale/min*100)+'%';};
+ let stopModel;const pointers=new Map();let resize, updateMarkers, suppressPointerClick=false;
+ const commit=()=>{camera=clampCamera(camera,view,size);layer.style.transform='translate('+camera.x+'px,'+camera.y+'px) scale('+camera.scale+')';status.value=Math.round(camera.scale/min*100)+'%';updateMarkers?.(camera.scale);};
  const fit=()=>{if(!size.w||!size.h)return;view={w:viewport.clientWidth,h:viewport.clientHeight};if(!view.w||!view.h)return;min=Math.min(view.w/size.w,view.h/size.h,1);max=Math.max(min*16,4);layer.style.width=size.w+'px';layer.style.height=size.h+'px';camera={x:0,y:0,scale:min};commit();};
  const zoom=(factor,x=view.w/2,y=view.h/2)=>{const s=Math.min(max,Math.max(min,camera.scale*factor));camera={x:x-(x-camera.x)*s/camera.scale,y:y-(y-camera.y)*s/camera.scale,scale:s};commit();};
  const pan=(x,y)=>{camera.x+=x;camera.y+=y;commit();};
@@ -41,17 +75,45 @@ function openViewer(doc,row,part,opts,anchor){
  const point=e=>{const bounds=viewport.getBoundingClientRect();return {x:e.clientX-bounds.left,y:e.clientY-bounds.top};};
  bar.append(title,button(doc,'−',()=>zoom(1/1.3)),button(doc,'＋',()=>zoom(1.3)),button(doc,'全体',fit),status,button(doc,'閉じる',()=>dlg.close()));
  viewport.append(layer);dlg.append(bar,viewport);doc.body.append(dlg);
- viewport.addEventListener('pointerdown',e=>{if(pointers.size===2||e.pointerType==='mouse'&&e.button!==0)return;viewport.setPointerCapture(e.pointerId);pointers.set(e.pointerId,point(e));});
- viewport.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;const a=meter();pointers.set(e.pointerId,point(e));const b=meter();if(a.d&&b.d)zoom(b.d/a.d,a.x,a.y);pan(b.x-a.x,b.y-a.y);});
- for(const name of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(name,e=>pointers.delete(e.pointerId));
+ const capture=id=>{try{viewport.setPointerCapture(id);}catch{/* detached or cancelled pointer */}};
+ viewport.addEventListener('pointerdown',e=>{
+  if(pointers.size===2||e.pointerType==='mouse'&&e.button!==0)return;
+  if(!pointers.size)suppressPointerClick=false;
+  const p=point(e),onMarker=!!e.target.closest?.('.kbc-bg-stage-marker');
+  pointers.set(e.pointerId,{...p,startX:p.x,startY:p.y,pending:onMarker});
+  if(!onMarker)capture(e.pointerId);
+  if(pointers.size===2){suppressPointerClick=true;for(const [id,p] of pointers){p.pending=false;capture(id);}}
+ });
+ viewport.addEventListener('pointermove',e=>{
+  const previous=pointers.get(e.pointerId);if(!previous)return;
+  const p=point(e);
+  if(previous.pending){
+   if(Math.hypot(p.x-previous.startX,p.y-previous.startY)<5)return;
+   previous.pending=false;suppressPointerClick=true;capture(e.pointerId);
+  }else if(Math.hypot(p.x-previous.startX,p.y-previous.startY)>=5)suppressPointerClick=true;
+  const a=meter();pointers.set(e.pointerId,{...previous,...p});const b=meter();
+  if(a.d&&b.d)zoom(b.d/a.d,a.x,a.y);pan(b.x-a.x,b.y-a.y);
+ });
+ for(const name of ['pointerup','pointercancel'])viewport.addEventListener(name,e=>pointers.delete(e.pointerId));
+ viewport.addEventListener('lostpointercapture',e=>{if(e.target===viewport)pointers.delete(e.pointerId);});
+ viewport.addEventListener('pointerleave',e=>{if(pointers.get(e.pointerId)?.pending&&e.pointerType==='mouse')pointers.delete(e.pointerId);});
+ viewport.addEventListener('click',e=>{if(suppressPointerClick&&e.detail!==0){e.preventDefault();e.stopPropagation();}},{capture:true});
  viewport.addEventListener('wheel',e=>{e.preventDefault();const p=point(e);zoom(Math.exp(Math.max(-100,Math.min(100,-e.deltaY))*.006),p.x,p.y);},{passive:false});
  viewport.addEventListener('keydown',e=>{const step=e.shiftKey?140:45;const fn=({'ArrowLeft':()=>pan(step,0),'ArrowRight':()=>pan(-step,0),'ArrowUp':()=>pan(0,step),'ArrowDown':()=>pan(0,-step),'+':()=>zoom(1.3),'=':()=>zoom(1.3),'-':()=>zoom(1/1.3),'0':fit})[e.key];if(fn){e.preventDefault();fn();}});
  let outside=false;dlg.addEventListener('pointerdown',e=>outside=e.target===dlg); dlg.addEventListener('click',e=>{if(outside&&e.target===dlg)dlg.close();});
- dlg.addEventListener('close',()=>{resize?.disconnect();dlg.remove();anchor?.focus();},{once:true});
- if(part){const im=picture(doc,part.path,opts,false);layer.append(im);if(im.tagName==='IMG'){const ready=()=>{size={w:im.naturalWidth,h:im.naturalHeight};fit();};im.addEventListener('load',ready,{once:true});if(im.complete)ready();}}
- else {size={w:row.layout.width,h:row.layout.height};layer.append(board(doc,row,opts,false));}
+ dlg.addEventListener('close',()=>{stopModel?.();resize?.disconnect();dlg.remove();anchor?.focus();},{once:true});
+ if(modelChoice){stopModel=mountModelPreview(layer,modelChoice,path=>asset(path,opts,doc),next=>{size=next;fit();});}
+ else if(part){const im=picture(doc,part.path,opts,false);layer.append(im);if(im.tagName==='IMG'){const ready=()=>{size={w:im.naturalWidth,h:im.naturalHeight};fit();};im.addEventListener('load',ready,{once:true});if(im.complete)ready();}}
+ else {size={w:row.layout.width,h:row.layout.height};layer.append(board(doc,row,opts,false));updateMarkers=markerControls(doc,layer,row,opts,bar);}
  dlg.showModal();fit();viewport.focus();
- if(doc.defaultView.ResizeObserver){resize=new doc.defaultView.ResizeObserver(fit);resize.observe(viewport);}
+ if(doc.defaultView.ResizeObserver){resize=new doc.defaultView.ResizeObserver(()=>{
+ if(!size.w||!size.h)return;const next={w:viewport.clientWidth,h:viewport.clientHeight};
+ if(!next.w||!next.h||next.w===view.w&&next.h===view.h)return;
+ if(!view.w||!view.h){fit();return;}
+ const ratio=camera.scale/min,anchorX=(view.w/2-camera.x)/camera.scale,anchorY=(view.h/2-camera.y)/camera.scale;
+ view=next;min=Math.min(view.w/size.w,view.h/size.h,1);max=Math.max(min*16,4);
+ const s=Math.min(max,Math.max(min,min*ratio));camera={x:view.w/2-anchorX*s,y:view.h/2-anchorY*s,scale:s};commit();
+ });resize.observe(viewport);}
  return dlg;
 }
 function usage(doc,row,opts){
@@ -66,6 +128,7 @@ function thumbs(doc,row,opts,whole){
  const imageButton=(n,p)=>{const b=button(doc,'',()=>openViewer(doc,row,p,opts,b));b.className='kbc-bg-thumb';b.setAttribute('aria-label',row.name+' '+(p?.label??'全体')+'を拡大');b.append(n,el(doc,'small','',p?.label??'全体を拡大'));return b;};
  if(whole&&validLayout(row.parts,row.layout))container.append(imageButton(board(doc,row,opts,true)));
  else {if(whole)container.append(el(doc,'div','kbc-bg-muted','全体配置は未確認'));for(const p of row.parts)container.append(imageButton(picture(doc,p.path,opts),p));if(!row.parts.length)container.append(el(doc,'span','kbc-bg-muted','画像未収録'));}
+ if(whole)for(const choice of row.modelPreviews??[]){const b=button(doc,choice.label+'（背景演出なし）',()=>openViewer(doc,row,null,opts,b,choice));b.className='kbc-bg-thumb';container.append(b);}
  return container;
 }
 export function mount(container,options){
@@ -78,11 +141,11 @@ export function mount(container,options){
  const table=el(doc,'table','db-table kbc-bg-table'),thead=el(doc,'thead'),head=el(doc,'tr'),body=el(doc,'tbody'),nav=el(doc,'div','kbc-bg-tools'),summary=el(doc,'output','kbc-bg-muted');summary.setAttribute('aria-live','polite');
  for(const name of ['ID / 背景',isMap?'マップ画像':'背景画像',isMap?'使用マップ':'使用ステージ']){const th=el(doc,'th','',name);th.scope='col';head.append(th);}thead.append(head);table.append(thead,body);
  const prev=button(doc,'前へ',()=>{page--;render();}),next=button(doc,'次へ',()=>{page++;render();});nav.append(prev,summary,next);
- const render=()=>{active=filterRows(options.rows,{query:query.value,mode:mode.value,sort:sort.value});const pages=Math.max(1,Math.ceil(active.length/32));page=Math.min(pages-1,Math.max(0,page));prev.disabled=!page;next.disabled=page+1===pages;summary.value=active.length+'件 · '+(page+1)+' / '+pages;body.replaceChildren();for(const row of active.slice(page*32,page*32+32)){const tr=el(doc,'tr'),name=el(doc,'th','',row.name),img=el(doc,'td'),uses=el(doc,'td');name.scope='row';if(row.reference!=null)name.append(el(doc,'small','kbc-bg-muted',' 元画像 '+row.reference));if(row.sceneSource)name.append(el(doc,'small','kbc-bg-muted',' 演出定義ファイルあり'));img.append(thumbs(doc,row,options,isMap&&whole.checked));uses.append(usage(doc,row,options));tr.append(name,img,uses);body.append(tr);}};
+ const render=()=>{active=filterRows(options.rows,{query:query.value,mode:mode.value,sort:sort.value});const pages=Math.max(1,Math.ceil(active.length/32));page=Math.min(pages-1,Math.max(0,page));prev.disabled=!page;next.disabled=page+1===pages;summary.value=active.length+'件 · '+(page+1)+' / '+pages;body.replaceChildren();for(const row of active.slice(page*32,page*32+32)){const tr=el(doc,'tr'),name=el(doc,'th','',row.name),img=el(doc,'td'),uses=el(doc,'td');name.scope='row';if(row.sourceScope)name.append(el(doc,'small','kbc-bg-muted',' '+row.sourceScope));if(row.reference!=null)name.append(el(doc,'small','kbc-bg-muted',' 元画像 '+row.reference));if(row.sceneSource)name.append(el(doc,'small','kbc-bg-muted',' 演出定義ファイルあり'));img.append(thumbs(doc,row,options,isMap&&whole.checked));uses.append(usage(doc,row,options));tr.append(name,img,uses);body.append(tr);}};
  for(const n of [query,mode,sort,whole])n.addEventListener(n===query?'input':'change',()=>{page=0;render();});
  const section=el(doc,'section','kbc-bg-catalog');section.append(tools,table,nav);container.replaceChildren(section);render();return ()=>section.remove();
 }
 export function mountMapDetailPreview(container,row,opts){
  const doc=container.ownerDocument;if(!row||!validLayout(row.parts,row.layout)){container.replaceChildren();return ()=>{};}
- const section=el(doc,'section','kbc-bg-map-detail');section.append(el(doc,'h3','','マップ全体'),thumbs(doc,row,opts,true));container.replaceChildren(section);return ()=>section.remove();
+ const section=el(doc,'section','kbc-bg-map-detail');section.append(el(doc,'h3','','マップ全体'));if(row.sourceScope)section.append(el(doc,'small','kbc-bg-muted',row.sourceScope));section.append(thumbs(doc,row,opts,true));container.replaceChildren(section);return ()=>section.remove();
 }

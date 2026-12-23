@@ -100,8 +100,17 @@ async function renderMapBackground(database,map,show){
     ]);
     if(!backgroundCatalog||!sameBackgroundVersion(backgroundCatalog,database))backgroundCatalog=await loadBackgroundCatalog('map');
     if(mapBackgroundRequest!==request||!sameBackgroundVersion(backgroundCatalog,database))return;
-    const catalog=backgroundCatalog,row=catalog.rows.find(r=>r.layout&&r.uses?.some(use=>use.map===map.key));if(!row)return;
-    mountMapDetailPreview(target,row,{assetUrl:path=>backgroundAssetUrl(catalog,path)});target.hidden=false;
+    const catalog=backgroundCatalog;let row=catalog.rows.find(r=>r.layout&&r.uses?.some(use=>use.map===map.key));
+    if(map.key==='DM000'&&['16.0.3','16.1.1'].includes(catalog.gameVersion)){
+      const [{chapterMapPin,demonTerrainRow},{dm000Markers}]=await Promise.all([import('/src/features/reference-catalogs/backgrounds/legacy-chapter-layouts.js'),import('/src/features/reference-catalogs/backgrounds/demon-map-markers.js')]);
+      if(mapBackgroundRequest!==request)return;
+      const oldPin={gameVersion:'16.0.3',buildId:'jp-1600030-3f1fecfdfc1e6ba3-7b2fca2f1e665d1d',revision:'20ad363ab0b96125100ab9ad8a02f17806deef95'};
+      const editionMatches=[chapterMapPin,oldPin].some(pin=>Object.entries(pin).every(([k,v])=>catalog[k]===v));
+      const source=catalog.rows.find(r=>r.id===30&&r.uses?.some(use=>use.map==='DM000')&&demonTerrainRow.parts.every(p=>r.parts?.some(q=>q.path===p.path)));
+      if(editionMatches&&source)row={...source,...demonTerrainRow,name:'魔界編',sourceScope:'地形（動く演出なし）',uses:source.uses,stageMarkers:{DM000:dm000Markers}};
+    }
+    if(!row)return;
+    mountMapDetailPreview(target,row,{assetUrl:path=>backgroundAssetUrl(catalog,path),mapKey:map.key});target.hidden=false;
   }catch{
     // 同じ版で照合できない場合は、ステージ詳細を背景プレビューなしで表示する。
     if(mapBackgroundRequest===request)displayedMapBackground='';
