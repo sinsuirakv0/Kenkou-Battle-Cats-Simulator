@@ -110,7 +110,7 @@ async function renderMapBackground(database,map,show){
       if(editionMatches&&source)row={...source,...demonTerrainRow,name:'魔界編',sourceScope:'地形（動く演出なし）',uses:source.uses,stageMarkers:{DM000:dm000Markers}};
     }
     if(!row)return;
-    mountMapDetailPreview(target,row,{assetUrl:path=>backgroundAssetUrl(catalog,path),mapKey:map.key});target.hidden=false;
+    mountMapDetailPreview(target,row,{assetUrl:path=>backgroundAssetUrl(catalog,path),mapKey:map.key,lineEdition:catalog});target.hidden=false;
   }catch{
     // 同じ版で照合できない場合は、ステージ詳細を背景プレビューなしで表示する。
     if(mapBackgroundRequest===request)displayedMapBackground='';

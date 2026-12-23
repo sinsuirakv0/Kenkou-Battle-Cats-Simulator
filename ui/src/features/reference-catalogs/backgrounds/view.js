@@ -1,5 +1,6 @@
 import {clampCamera,filterRows,isBackgroundPath,validLayout} from './model.js';
 import {mountCloudPreview} from './map-cloud025-preview.js';
+import {mountSpacePreview} from './map-space-preview.js';
 import {mountModelPreview} from './map-model-preview.js';
 let serial=0;
 const local=(u,b)=>u.origin!=="null"?u.origin===b.origin:u.protocol==="kbcs:"&&b.protocol==="kbcs:"&&u.host==="localhost"&&b.host===u.host;
@@ -28,6 +29,11 @@ function board(doc,row,opts,lazy){
  for(const box of row.layout.layers){const p=row.parts.find(x=>x.id===box.part),im=picture(doc,p.path,opts,lazy,box.crop);im.style.left=100*box.x/row.layout.width+'%';im.style.top=100*box.y/row.layout.height+'%';im.style.width=100*box.width/row.layout.width+'%';im.style.height=100*box.height/row.layout.height+'%';n.append(im);}
  return n;
 }
+// Exact matching data snapshot only: the original JP atlas is identical at these two revisions.
+const connectionEdition=database=>[
+ ['16.0.3','20ad363ab0b96125100ab9ad8a02f17806deef95','jp-1600030-3f1fecfdfc1e6ba3-7b2fca2f1e665d1d'],
+ ['16.1.1','5214dd99dfce8ce9f01e33df0904df61cf49c73c','jp-1601010-a203b30526928308-19677f9f5e7482f4'],
+].some(([v,r,b])=>database?.gameVersion===v&&database?.revision===r&&database?.buildId===b);
 function markerControls(doc,layer,row,opts,bar){
  const selected=row.stageMarkers?.[opts.mapKey];if(!selected||!row.layout||!Array.isArray(selected.points))return null;
  const points=selected.points.filter(p=>Number.isSafeInteger(p.index)&&p.index>=0&&typeof p.name==='string'&&p.name
@@ -60,26 +66,48 @@ function markerControls(doc,layer,row,opts,bar){
   layer.append(n);return n;
  });
  const pointBy=new Map(points.map(p=>[p.index,p]));
- for(const edge of Array.isArray(selected.lines)?selected.lines:[]){
-  if(!Array.isArray(edge)||edge.length!==2||edge[0]===edge[1])continue;
-  const a=pointBy.get(edge[0]),b=pointBy.get(edge[1]);if(!a||!b)continue;
-  const line=doc.createElementNS(ns,'line');
-  for(const [key,value] of Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#e5e7eb','stroke-width':'2','vector-effect':'non-scaling-stroke'}))line.setAttribute(key,value);
-  svg.append(line);
+ const edges=(Array.isArray(selected.lines)?selected.lines:[]).filter(edge=>Array.isArray(edge)&&edge.length===2&&edge[0]!==edge[1]&&pointBy.has(edge[0])&&pointBy.has(edge[1]));
+ let linesReady=false,loadingLines=false,linesWanted=false;
+ const lineNote=el(doc,'small','kbc-bg-muted');
+ lineNote.hidden=true;
+ async function prepareLines(){
+  if(linesReady||loadingLines)return;loadingLines=true;
+  try{
+   const {connectionDots,connectionSprite}=await import('./map-connection-packets.js');
+   if(!svg.isConnected)return;
+   const all=edges.map(([a,b])=>{
+    const p=pointBy.get(a),q=pointBy.get(b);
+    return connectionDots[[p.x,p.y,q.x,q.y].join(',')];
+   });
+   if(all.some(d=>!Array.isArray(d)||!d.length||d.length>200||d.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isSafeInteger))))throw Error('未確認の接続座標');
+   const defs=doc.createElementNS(ns,'defs'), sprite=doc.createElementNS(ns,'image');
+   const id='kbc-connector-'+serial;
+   sprite.setAttribute('id',id);sprite.setAttribute('href',connectionSprite);sprite.setAttribute('width','16');sprite.setAttribute('height','16');defs.append(sprite);svg.append(defs);
+   const placed=doc.createDocumentFragment();
+   for(const edgeDots of all)for(const [x,y] of edgeDots){
+    const dot=doc.createElementNS(ns,'use');dot.classList.add('kbc-bg-connection-dot');
+    dot.setAttribute('href','#'+id);dot.setAttribute('x',x);dot.setAttribute('y',y);placed.append(dot);
+   }
+   svg.append(placed);linesReady=true;
+  }catch{if(svg.isConnected&&linesWanted){lineNote.textContent='接続線を表示できません';lineNote.hidden=false;}}
+  finally{loadingLines=false;}
  }
  const checkbox=(text,fn)=>{
   const label=el(doc,'label'),input=el(doc,'input');input.type='checkbox';input.addEventListener('change',()=>fn(input.checked));
   label.append(input,doc.createTextNode(text));bar.append(label);return input;
  };
  checkbox('ステージ位置',checked=>{for(const n of nodes)n.hidden=!checked;info.hidden=!checked;if(!checked)info.textContent='';});
- if(svg.childElementCount)checkbox('接続線',checked=>{svg.style.display=checked?'':'none';});
+ if(edges.length&&connectionEdition(opts.lineEdition)){
+  checkbox('接続線',checked=>{linesWanted=checked;svg.style.display=checked?'':'none';lineNote.hidden=true;if(checked)void prepareLines();});
+  bar.append(lineNote);
+ }
  bar.append(info);
  return scale=>{for(const n of nodes)n.style.transform='translate(-50%, -50%) scale('+1/scale+')';};
 }
 function openViewer(doc,row,part,opts,anchor,modelChoice=null){
  const viewport=el(doc,'div','kbc-bg-viewport');viewport.tabIndex=0;viewport.setAttribute('aria-label','拡大画像。矢印で移動、プラスとマイナスで拡大縮小、0で全体');
  const layer=el(doc,'div','kbc-bg-layer'), dlg=el(doc,'dialog','kbc-bg-viewer');
- const title=el(doc,'h2','',row.name+(modelChoice?' / '+modelChoice.label+(modelChoice.key==='Map025Clouds'?'':'（背景演出なし）'):part?' / '+part.label:''));title.id='kbc-bg-overlay-'+(++serial);dlg.setAttribute('aria-labelledby',title.id);
+ const title=el(doc,'h2','',row.name+(modelChoice?' / '+modelChoice.label+(animatedChoice(modelChoice)?'':'（背景演出なし）'):part?' / '+part.label:''));title.id='kbc-bg-overlay-'+(++serial);dlg.setAttribute('aria-labelledby',title.id);
  const bar=el(doc,'div','kbc-bg-tools'), status=el(doc,'output','kbc-bg-muted');status.setAttribute('aria-live','polite');
  let size={w:0,h:0}, view={w:0,h:0}, camera={x:0,y:0,scale:1}, min=1, max=16;
  let stopModel;const pointers=new Map();let resize, updateMarkers, suppressPointerClick=false;
@@ -119,6 +147,7 @@ function openViewer(doc,row,part,opts,anchor,modelChoice=null){
  let outside=false;dlg.addEventListener('pointerdown',e=>outside=e.target===dlg); dlg.addEventListener('click',e=>{if(outside&&e.target===dlg)dlg.close();});
  dlg.addEventListener('close',()=>{stopModel?.();resize?.disconnect();dlg.remove();anchor?.focus();},{once:true});
  if(modelChoice?.key==='Map025Clouds'){stopModel=mountCloudPreview(layer,bar,path=>asset(path,opts,doc),next=>{size=next;fit();},{cors:false});}
+ else if(modelChoice?.key==='MapSpaceStars'){stopModel=mountSpacePreview(layer,bar,path=>asset(path,opts,doc),next=>{size=next;fit();},{cors:false});}
  else if(modelChoice){stopModel=mountModelPreview(layer,modelChoice,path=>asset(path,opts,doc),next=>{size=next;fit();});}
  else if(part){const im=picture(doc,part.path,opts,false);layer.append(im);if(im.tagName==='IMG'){const ready=()=>{size={w:im.naturalWidth,h:im.naturalHeight};fit();};im.addEventListener('load',ready,{once:true});if(im.complete)ready();}}
  else {size={w:row.layout.width,h:row.layout.height};layer.append(board(doc,row,opts,false));updateMarkers=markerControls(doc,layer,row,opts,bar);}
@@ -140,12 +169,36 @@ function usage(doc,row,opts){
  const more=button(doc,'さらに表示',load);function load(){for(const use of row.uses.slice(count,count+30)){const li=el(doc,'li'),url=href(use,opts,doc),label=[use.mapName,use.name].filter(Boolean).join(' / ')||use.map;if(url){const a=el(doc,'a','',label);a.href=url;li.append(a);}else li.textContent=label;if(use.alternate)li.append(el(doc,'small','kbc-bg-muted','（別パターン・詳細で選択）'));list.append(li);count++;}more.hidden=count>=row.uses.length;}
  d.append(summary,list,more);d.addEventListener('toggle',()=>{if(d.open&&!count)load();});return d;
 }
+// Only a verified motion preview is promoted to the main list thumbnail.
+const animatedChoice=choice=>choice?.key==='Map025Clouds'||choice?.key==='MapSpaceStars';
 function thumbs(doc,row,opts,whole){
  const container=el(doc,'div','kbc-bg-parts');
- const imageButton=(n,p)=>{const b=button(doc,'',()=>openViewer(doc,row,p,opts,b));b.className='kbc-bg-thumb';b.setAttribute('aria-label',row.name+' '+(p?.label??'全体')+'を拡大');b.append(n,el(doc,'small','',p?.label??'全体を拡大'));return b;};
- if(whole&&validLayout(row.parts,row.layout))container.append(imageButton(board(doc,row,opts,true)));
- else {if(whole)container.append(el(doc,'div','kbc-bg-muted','全体配置は未確認'));for(const p of row.parts)container.append(imageButton(picture(doc,p.path,opts),p));if(!row.parts.length)container.append(el(doc,'span','kbc-bg-muted','画像未収録'));}
- if(whole)for(const choice of row.modelPreviews??[]){const b=button(doc,choice.label+(choice.key==='Map025Clouds'?'':'（背景演出なし）'),()=>openViewer(doc,row,null,opts,b,choice));b.className='kbc-bg-thumb';container.append(b);}
+ const choices=whole?(row.modelPreviews??[]):[],effects=choices.filter(animatedChoice);
+ // Stage detail has coordinate overlays tied to the static terrain, so its
+ // primary thumbnail stays static. The list opens the verified effect first.
+ const primaryEffect=opts.kind==='map'?effects[0]:null;
+ const imageButton=(n,p,choice=null)=>{
+  const b=button(doc,'',()=>openViewer(doc,row,p,opts,b,choice));b.className='kbc-bg-thumb';
+  b.setAttribute('aria-label',row.name+' '+(choice?'背景演出を表示':(p?.label??'全体')+'を拡大'));
+  b.append(n,el(doc,'small','',choice?'背景演出を見る':p?.label??'全体を拡大'));return b;
+ };
+ const previewButton=(choice)=>{
+  const b=button(doc,choice.label+(animatedChoice(choice)?'':'（背景演出なし）'),()=>openViewer(doc,row,null,opts,b,choice));
+  b.className='kbc-bg-thumb';return b;
+ };
+ if(whole&&validLayout(row.parts,row.layout)){
+  container.append(imageButton(board(doc,row,opts,true),null,primaryEffect));
+  if(primaryEffect){
+   const b=button(doc,'静止画を表示',()=>openViewer(doc,row,null,opts,b));
+   b.className='kbc-bg-thumb';container.append(b);
+  }
+ }else{
+  if(primaryEffect)container.append(previewButton(primaryEffect));
+  if(whole&&!primaryEffect)container.append(el(doc,'div','kbc-bg-muted','全体配置は未確認'));
+  for(const p of row.parts)container.append(imageButton(picture(doc,p.path,opts),p));
+  if(!row.parts.length&&!choices.length)container.append(el(doc,'span','kbc-bg-muted','画像未収録'));
+ }
+ for(const choice of choices)if(choice!==primaryEffect)container.append(previewButton(choice));
  return container;
 }
 export function mount(container,options){
