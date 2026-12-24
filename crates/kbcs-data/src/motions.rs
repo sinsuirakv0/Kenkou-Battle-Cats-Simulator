@@ -10,6 +10,12 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) fn animation_suffix<'a>(name: &'a str, stem: &str) -> Option<&'a str> {
+    // モデル名の直後は連番、またはアンダースコアで始まる追加名。同名のアニメーションも扱う。
+    name.strip_prefix(stem)
+        .filter(|tail| tail.starts_with('_') || tail.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 // 形態別の共有ID解決は取り込み済みの攻撃パスを正本にする。
 pub(crate) fn import(
     source: &Source,
@@ -211,15 +217,16 @@ fn resource(
     let mut statement = database
         .connection
         .prepare("SELECT path FROM source_file WHERE path GLOB ? ORDER BY path")?;
+    let prefix = format!("ImageData/{stem}");
     let mut animations = Vec::new();
-    for path in statement.query_map([format!("ImageData/{stem}*.maanim")], |r| {
+    for path in statement.query_map([format!("{prefix}*.maanim")], |r| {
         r.get::<_, String>(0)
     })? {
         let path = path?;
-        let suffix = path
-            .strip_prefix(&format!("ImageData/{stem}"))
-            .and_then(|p| p.strip_suffix(".maanim"))
-            .context("モーション名不正")?;
+        let name = path.strip_suffix(".maanim").context("モーション名不正")?;
+        let Some(suffix) = animation_suffix(name, &prefix) else {
+            continue;
+        };
         let label = match suffix {
             "00" => "移動",
             "01" => "待機",

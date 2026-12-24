@@ -132,6 +132,9 @@ fn fixture_layout(
         ("ImageData/000_e02.maanim","[modelanim:animation]\n1\n1\n0,0\n2\n-1,0\n46,0".into()),
         ("ImageData/000_f.imgcut", "[imgcut]\n0\nC:\\artist\\000_f.png\n1\n0,0,1,1".into()),
         ("ImageData/000_f.mamodel", "[modelanim:model]\n3\n1\n-1,0,0,0,0,0,0,0,100,100,0,255,0\n100,360,255\n0".into()),
+        ("ImageData/000_f00.maanim", "[modelanim:animation]\n1\n1\n0,2,1,0,0\n1\n0,0,0,0".into()),
+        ("ImageData/000_f_entry.maanim", "[modelanim:animation]\n1\n0".into()),
+        ("ImageData/000_foreign.maanim", "[modelanim:animation]\n1\n1\n1,2,1,0,0\n1\n0,0,0,0".into()),
         ("Data/unitbuy.csv", settings.join(",")),
         ("Data/unitlevel.csv", vec!["100"; 20].join(",")),
         (
@@ -433,6 +436,21 @@ fn import_is_offline_repeatable_region_safe_and_preserves_old_db_on_failure() ->
     );
     let motion = kbcs_data::motions::manifest(&old, "jp", "unit", 0, 0)?;
     assert_eq!(motion["body"]["image"], "Number/000_f.png");
+    assert_eq!(
+        motion["body"]["animations"],
+        json!([
+            {"key":"00","name":"移動","path":"ImageData/000_f00.maanim"},
+            {"key":"_entry","name":"_entry","path":"ImageData/000_f_entry.maanim"}
+        ])
+    );
+    assert!(old.source("ImageData/000_foreign.maanim").is_ok());
+    assert!(
+        !motion["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|file| file["path"] == "ImageData/000_foreign.maanim")
+    );
     let choices = kbcs_data::motions::choices(&old, "jp", "unit")?;
     assert_eq!(choices["entries"][0]["id"], 0);
     assert_eq!(choices["entries"][0]["forms"][0]["index"], 0);

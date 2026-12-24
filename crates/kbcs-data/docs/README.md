@@ -52,6 +52,8 @@ stages::catalog_selectionはsummary時にstage_spawn明細を生成せず、定�
 
 motions::choicesはform/enemyから選択肢だけを生成する。motions::descriptorはPNGの出典/SHA/length(bytes)だけを読み画像BLOBを複製しない。effects::entriesのselectedは所有関係の計算後、内容解析前にモデルを限定する。取り込みと全一覧はselected=Noneを使い従来どおり全件を扱う。
 
+`motions::resource` と `effects::entries` は `animation_suffix` でファイル名の境界を共通判定する。同名、連番、アンダースコア付きの追加名をモデルに結び付ける。JP 16.1.1 の `007_charaawa.maanim` は専用モデルを持つ。ネコドラゴンの `007_c` と先頭が一致しても、キャラの本体モーション一覧から除く。原本は保存済みDBから引き続き参照できる。
+
 
 ## 0.1.20: 原本の永続保存
 

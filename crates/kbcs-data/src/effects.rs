@@ -1,6 +1,6 @@
 use crate::{
     import::read_asset,
-    motions::descriptor,
+    motions::{animation_suffix, descriptor},
     source::{Dataset, Source},
     store::Database,
 };
@@ -156,11 +156,10 @@ fn entries(
     let mut animations: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
     for path in paths.iter().filter(|p| p.ends_with(".maanim")) {
         let name = path.trim_end_matches(".maanim");
-        if let Some(owner) = owners.iter().find(|stem| {
-            name.strip_prefix(**stem).is_some_and(|tail| {
-                tail.is_empty() || tail.starts_with('_') || tail.bytes().all(|b| b.is_ascii_digit())
-            })
-        }) {
+        if let Some(owner) = owners
+            .iter()
+            .find(|stem| animation_suffix(name, stem).is_some())
+        {
             animations.entry(owner).or_default().push(path);
         }
     }
