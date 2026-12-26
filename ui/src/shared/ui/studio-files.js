@@ -107,7 +107,7 @@ export function createStudioStore(kind,storage){
   };
 }
 
-export function mountStudioFiles(root,{kind,read,write,validate,onNew,onStatus=()=>{}}){
+export function mountStudioFiles(root,{kind,read,write,validate,onNew,onStatus=()=>{},jsonActions=true}){
   const store=createStudioStore(kind);
   root.classList.add('studio-files');
   root.innerHTML=`<div class="studio-toolbar studio-file-main">
@@ -123,11 +123,10 @@ export function mountStudioFiles(root,{kind,read,write,validate,onNew,onStatus=(
     <button type="button" data-file-action="open">開く</button>
     <button type="button" data-file-action="remove">削除</button>
   </div>
-  <div class="studio-toolbar">
-    <button type="button" data-file-action="import">JSON読込</button>
-    <button type="button" data-file-action="export">JSON書出</button>
-    <input type="file" accept=".json,application/json" hidden data-studio-import>
-  </div><output class="studio-file-state" aria-live="polite"></output>`;
+  ${jsonActions?'<div class="studio-toolbar"><button type="button" data-file-action="import">JSON読込</button>'+
+    '<button type="button" data-file-action="export">JSON書出</button>'+
+    '<input type="file" accept=".json,application/json" hidden data-studio-import></div>':''}
+  <output class="studio-file-state" aria-live="polite"></output>`;
   const select=root.querySelector('[data-studio-list]'),input=root.querySelector('[data-studio-import]');
   const state=root.querySelector('.studio-file-state');
   document.querySelector('[data-studio-file-state]')?.append(state);
@@ -169,6 +168,12 @@ export function mountStudioFiles(root,{kind,read,write,validate,onNew,onStatus=(
     select.value=entries.some(item=>item.id===old)?old:entries[0]?.id??'';
     showChoice();
     select.disabled=action('open').disabled=action('remove').disabled=!entries.length;
+  }
+  async function adopt(value,writer=write){
+    if(!discard())return false;
+    await writer(named(validate(value)));
+    active=undefined;mark(true);
+    return true;
   }
   function current(){return named(validate(read()));}
   function save(copy){
@@ -218,7 +223,7 @@ export function mountStudioFiles(root,{kind,read,write,validate,onNew,onStatus=(
       }
     });
   });
-  input.addEventListener('change',()=>{
+  input?.addEventListener('change',()=>{
     const file=input.files[0];input.value='';if(!file)return;
     run(async()=>{
       if(file.size>studioFileLimit)throw Error('JSONは2 MiB以下にしてください。');
@@ -227,8 +232,7 @@ export function mountStudioFiles(root,{kind,read,write,validate,onNew,onStatus=(
       try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
       catch{throw Error('UTF-8のJSONを指定してください。');}
       const value=parseStudioFile(text,kind,validate);
-      if(!discard())return;
-      await write(value);active=undefined;mark(true);
+      if(!await adopt(value))return;
       status('JSONを開きました。端末に残すには保存してください。'+(value.catalogSource?referenceHint:''));
     });
   });
@@ -236,5 +240,5 @@ export function mountStudioFiles(root,{kind,read,write,validate,onNew,onStatus=(
     if(!event.key||event.key.startsWith('kbcs:studio:v1:'+kind+':'))refresh();
   });
   mark(false);refresh();
-  return {dirty:()=>mark(true),refresh};
+  return {dirty:()=>mark(true),refresh,adopt};
 }

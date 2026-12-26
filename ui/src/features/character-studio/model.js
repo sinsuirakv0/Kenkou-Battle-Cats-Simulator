@@ -1,5 +1,7 @@
 import {buildDistanceDamage} from '../motion/unit-action-damage.js';
 import {validateCatalogSource} from './catalog-reference.js';
+import {checkedTraits} from './traits.js';
+import {cleanMotionFiles,validateNativeIdentity} from './motion-slots.js';
 
 // 作業中の入力を制限するための上限。元データの規格やエンジンの上限ではない。
 export const fields={
@@ -42,7 +44,7 @@ function integer(value,[label,min,max],field,prefix=''){
 
 export function validateCharacter(value,validateAssetTexts){
   const draft=createCharacter(value?.side);
-  record(value,[...Object.keys(draft),'catalogSource']);
+  record(value,[...Object.keys(draft),'catalogSource','traits','motions','assetStem','nativeTemplate']);
   check(typeof value.name==='string'&&value.name.trim()&&value.name.length<=80&&!/[\u0000-\u001f]/.test(value.name),
     'キャラ名は空白以外の文字を含む80文字以内で入力してください。','name');
   draft.name=value.name.trim();
@@ -56,17 +58,36 @@ export function validateCharacter(value,validateAssetTexts){
   draft.area=value.area;
   check(Array.isArray(value.attacks)&&value.attacks.length>=1&&value.attacks.length<=3,'攻撃は1〜3段で指定してください。');
   draft.attacks=Array.from(value.attacks,(input,i)=>{
-    record(input,Object.keys(hitFields));
+    record(input,[...Object.keys(hitFields),'ability']);
     const prefix=(i+1)+'段目の',path='attacks.'+i+'.',hit={};
     for(const [key,spec] of Object.entries(hitFields))hit[key]=integer(input[key],spec,path+key,prefix);
     check(hit.frame<draft.animationLength,prefix+'発生はモーション長未満にしてください。',path+'frame');
     check(!i||hit.frame>value.attacks[i-1].frame,prefix+'発生は前の段より後にしてください。',path+'frame');
     check(hit.from<=hit.to,prefix+'終点は始点以上にしてください。',path+'to');
+    if(Object.hasOwn(input,'ability')){
+      check(typeof input.ability==='boolean',prefix+'の特性設定を確認してください。');
+      hit.ability=input.ability;
+    }
     return hit;
   });
   if(value.assets!=null){
     const assets=validateAssetTexts(value.assets);
     if(assets.mamodel||assets.imgcut||assets.maanim)draft.assets=assets;
+  }
+  if(Object.hasOwn(value,'motions')){
+    const motions=cleanMotionFiles(value.motions,draft.assets?.maanim??'');
+    // 攻撃の旧キーと新キーが矛盾した作品を自動で片方に寄せない。
+    if(draft.assets?.maanim&&motions.attack!==draft.assets.maanim)throw Error('攻撃モーションの参照が一致しません。');
+    if(Object.keys(motions).length)draft.motions=motions;
+  }
+  if(Object.hasOwn(value,'nativeTemplate')){
+    check(value.nativeTemplate==='cat-jp-16.1.1'&&draft.side==='ally','基本性能の参照を確認してください。');
+    draft.nativeTemplate=value.nativeTemplate;
+  }
+  if(Object.hasOwn(value,'assetStem'))draft.assetStem=validateNativeIdentity(draft.side,value.assetStem);
+  if(Object.hasOwn(value,'traits')){
+    const traits=checkedTraits(draft.side,value.traits);
+    if(Object.keys(traits).length)draft.traits=traits;
   }
   if(Object.hasOwn(value,'catalogSource'))draft.catalogSource=validateCatalogSource(value.catalogSource);
   return draft;

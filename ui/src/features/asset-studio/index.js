@@ -46,7 +46,7 @@ function bounds(project){
   return {x:(minX+maxX)/2,y:(minY+maxY)/2,width:Math.max(1,maxX-minX),height:Math.max(1,maxY-minY)};
 }
 
-export function mountAssetStudio(root,{onChange=()=>{},onStatus=()=>{},onFrame=()=>{},canExport=()=>true}={}){
+export function mountAssetStudio(root,{onChange=()=>{},onStatus=()=>{},onFrame=()=>{},canExport=()=>true,localIO=true}={}){
   loadStyles();
   root.classList.add('asset-studio');
   root.innerHTML=`<div class="asset-columns">
@@ -123,6 +123,7 @@ export function mountAssetStudio(root,{onChange=()=>{},onStatus=()=>{},onFrame=(
   // 左右へ移設しても、入力とイベントは初期化時の同じ要素を参照する。
   const nodes=new Map([...root.querySelectorAll('[data-asset]')].map(node=>[node.dataset.asset,node]));
   const el=key=>nodes.get(key);
+  if(!localIO){el('open').remove();el('files').remove();el('export').remove();}
   function setPanels({left,right}={}){
     const docked=Boolean(left&&right);
     root.classList.toggle('asset-docked',docked);
@@ -365,7 +366,7 @@ export function mountAssetStudio(root,{onChange=()=>{},onStatus=()=>{},onFrame=(
     load(next,nextImage,'mamodel',true,{replaced:[...assetTypes,'png'],source});
     return true;
   }
-  function setValue(next){load(next,null,'mamodel',false);}
+  function setValue(next,nextImage=null){load(next,nextImage,'mamodel',false);}
   function drawPose(context,{frame:at=0,x=0,y=0,zoom=1,facing=1}={}){
     flush();
     if(!project||!image||!valid||disposed)return false;
@@ -385,7 +386,7 @@ export function mountAssetStudio(root,{onChange=()=>{},onStatus=()=>{},onFrame=(
       const next={...texts,...updates};
       createAssetProject(next,nextImage);
       if(Object.keys(updates).some(key=>texts[key]&&texts[key]!==updates[key])&&!window.confirm('選択した形式の編集中テキストを置き換えますか？'))return;
-      load(next,nextImage,Object.keys(updates)[0]??type,true,{replaced:[...Object.keys(updates),...(png?['png']:[])]});
+      load(next,nextImage,Object.keys(updates)[0]??type,true,{replaced:[...Object.keys(updates),...(png?['png']:[])],localPng:png});
     }catch(error){if(token===revision)status('読込を中止しました。'+error.message,true,true);}
   });
   click('new',()=>{
@@ -445,7 +446,7 @@ export function mountAssetStudio(root,{onChange=()=>{},onStatus=()=>{},onFrame=(
   const observer=new ResizeObserver(redraw);observer.observe(canvas);
   setValue(null);
   return {
-    getValue:()=>({...texts}),setValue,applyCatalog,setPanels,hasImage:()=>!!image,
+    getValue:()=>({...texts}),getImage:()=>image,setValue,applyCatalog,setPanels,hasImage:()=>!!image,
     setVisible(value){
       visible=value;el('left').hidden=el('right').hidden=!visible;
       if(!visible){stop();easy.cancelDrag();}

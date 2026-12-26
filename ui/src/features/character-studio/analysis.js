@@ -25,7 +25,7 @@ function canvasBands(ctx){
   }};
 }
 
-export function createCharacterAnalysis(root,assets,forward,selectHit=()=>{}){
+export function createCharacterAnalysis(root,assets,forward,selectHit=()=>{},controls=root){
   const panel=root.querySelector('#character-canvas');
   panel.replaceChildren();
   mountActionControls(panel,forward===1?'enemy':'unit');
@@ -49,8 +49,8 @@ export function createCharacterAnalysis(root,assets,forward,selectHit=()=>{}){
   const canvas=el('sprite'),ctx=canvas.getContext('2d'),renderer=canvasBands(ctx);
   const overlays=createUnitActionOverlays(panel,schedule,forward);
   const slider=el('frame'),play=el('play'),note=root.querySelector('#character-render-note');
-  const probe=root.querySelector('#character-distance'),damage=root.querySelector('#character-damage');
-  const jump=root.querySelector('#character-jump');
+  const probe=controls.querySelector('#character-distance'),damage=controls.querySelector('#character-damage');
+  const jump=controls.querySelector('#character-jump');
   let draft,data,camera,visible=false,playing=false,frame=0,animation=0,dirty=true;
   let previous,carry=0,manualCamera=false;
   const gestures=initializeSceneGestures(canvas,

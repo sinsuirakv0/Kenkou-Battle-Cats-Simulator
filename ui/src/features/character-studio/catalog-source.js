@@ -11,7 +11,7 @@ export function mountCatalogSource(root,{assets,onStatus=()=>{}}){
     <div class="catalog-content">
       <section data-cat="reference" hidden>
         <b>参照元</b> <span data-cat="origin"></span>
-        <p class="studio-note">既存の素材とその編集は端末の下書き用です。JSON・作品パックには参照だけを残します。PNGは保存しません。</p>
+        <p class="studio-note">既存の素材とその編集は端末の下書き用です。キャラパックへの書き出しには自作素材へ置き換えてください。PNGは保存しません。</p>
         <button type="button" data-cat="restore">参照素材を補う</button>
       </section>
       <div class="studio-toolbar">
@@ -161,8 +161,9 @@ export function mountCatalogSource(root,{assets,onStatus=()=>{}}){
         return prepare(source,signal,{texts:assets.getValue(),hasImage:assets.hasImage()});
       }
       manifest=result;
-      motion.replaceChildren(...result.motions.map(key=>new Option(motionLabels[key],key)));
+      motion.replaceChildren(...result.motions.filter(key=>['00','01','02','03','static'].includes(key)).map(key=>new Option(motionLabels[key],key)));
       if(result.motions.includes('02'))motion.value='02';
+      if(!motion.value)throw Error('移動・待機・攻撃・KBの素材がありません。');
       controls();
       return prepare(selectMotion(manifest,motion.value),signal);
     });

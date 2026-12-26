@@ -4,10 +4,13 @@ export function transferData(kind,data){
   const types=data.catalogSource?.types;
   if(!Array.isArray(types)||!types.length||types.some(type=>!['mamodel','imgcut','maanim','png'].includes(type)))
     throw Error('既存キャラの素材参照を確認してください。');
-  if(!data.assets||!types.some(type=>data.assets[type]))return data;
+  const suppressMotions=types.includes('maanim')&&Object.hasOwn(data,'motions');
+  if((!data.assets||!types.some(type=>data.assets[type]))&&!suppressMotions)return data;
+  const clean={...data};
+  if(suppressMotions)delete clean.motions;
   const assets={...data.assets};
   for(const type of types)if(Object.hasOwn(assets,type))assets[type]='';
-  return {...data,assets:Object.values(assets).some(Boolean)?assets:null};
+  return {...clean,assets:Object.values(assets).some(Boolean)?assets:null};
 }
 
 export function referenceLabel(source){

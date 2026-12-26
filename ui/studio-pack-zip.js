@@ -4,7 +4,7 @@ export const studioPackLimit=16*1024*1024;
 export const studioPackCount=128;
 export const studioPngLimit=4*1024*1024;
 const maxFiles=1+2*studioPackCount;
-const fileLimit=path=>path.startsWith('images/')?studioPngLimit:studioFileLimit;
+const fileLimit=path=>/^(images|Number)\//.test(path)?studioPngLimit:studioFileLimit;
 const encoder=new TextEncoder();
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const table=Uint32Array.from({length:256},(_,value)=>{
@@ -21,7 +21,10 @@ function check(ok){
 }
 function checkPath(path,index,seen){
   check(typeof path==='string'&&(index===0?path==='manifest.json':
-    /^(characters|stages)\/[0-9]{3}\.json$/.test(path)||/^images\/[0-9]{3}\.png$/.test(path)));
+    /^(characters|stages)\/[0-9]{3}\.json$/.test(path)||/^images\/[0-9]{3}\.png$/.test(path)||
+    /^Number\/[0-9]{3,6}_[fcsume]\.png$/.test(path)||
+    /^ImageData\/[0-9]{3,6}_[fcsume](?:\.(?:imgcut|mamodel)|0[0-3]\.maanim)$/.test(path)||
+    /^Data\/(?:unit[0-9]{3,6}|t_unit)\.csv$/.test(path)));
   check(!seen.has(path));seen.add(path);
 }
 
@@ -101,7 +104,7 @@ export function readStoredZip(source){
     check(local+30<=start);
     const nameSize=view.getUint16(local+26,true),size=view.getUint32(local+22,true);
     const begin=local+30+nameSize;
-    check(nameSize<=20&&size>0&&size<=studioPngLimit&&begin+size<=start);
+    check(nameSize<=40&&size>0&&size<=studioPngLimit&&begin+size<=start);
     const name=archive.subarray(local+30,begin);
     check(name.every(byte=>byte<128));
     const path=decoder.decode(name);

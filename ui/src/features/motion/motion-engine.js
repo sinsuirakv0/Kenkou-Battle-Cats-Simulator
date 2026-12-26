@@ -356,6 +356,9 @@ function resolveTrackFrame(track, frame) {
   return lastFrame;
 }
 
+// 編集側が、描画時のフォールバックより前に親キーを検証するために同じ補間を使う。
+export {evaluateTrack as evaluateMaAnimTrackValue};
+
 function evaluateTrack(track, frame) {
   const { keys } = track;
   if (keys.length === 0 || frame < keys[0].frame) return undefined;

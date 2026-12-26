@@ -201,11 +201,11 @@ export function starterTexts(image,preset='rotate'){
   };
 }
 
-export async function readLocalFiles(files){
-  const result={},decoder=new TextDecoder('utf-8',{fatal:true});
+export async function readLocalFiles(files,{strictExtension=false,preserveBom=false}={}){
+  const result={},decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:preserveBom});
   let total=0;
   for(const file of files){
-    const type=file.name.split('.').at(-1).toLowerCase();
+    const type=(strictExtension?(/.+\.([^.]+)$/.exec(file.name)?.[1]??''):file.name.split('.').at(-1)).toLowerCase();
     if(![...assetTypes,'png'].includes(type))throw Error('対応形式は .mamodel・.imgcut・.maanim・.png です。');
     if(Object.hasOwn(result,type))throw Error('各形式につき1ファイルずつ選択してください。');
     if(type==='png'){

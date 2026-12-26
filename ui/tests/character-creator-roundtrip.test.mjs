@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {rewriteAtlas} from '../src/features/character-studio/atlas.js';
+import {addRigPart,editRigRest,editRigKeys,buildRigProject} from '../src/features/character-studio/rig-model.js';
+import {buildNativeDrawPackets} from '../src/features/motion/motion-engine.js';
+import {parseAssetText} from '../src/features/asset-studio/project.js';
+import {createCharacter} from '../src/features/character-studio/model.js';
+import {encodeStudioPack,decodeStudioPack} from '../studio-pack-format.js';
+
+test('新規切り出し→親子モデル→フレーム編集→特性つきキャラパック→再読込で同じネイティブ値',()=>{
+  const bounds={width:64,height:32};
+  let imgcut=rewriteAtlas('',{fileName:'sprite.png',index:0,area:{x:0,y:0,width:30,height:32},name:'胴',bounds});
+  imgcut=rewriteAtlas(imgcut,{fileName:'sprite.png',index:1,area:{x:32,y:0,width:16,height:16},name:'耳',bounds});
+  let mamodel=addRigPart(addRigPart('',imgcut,0).text,imgcut,1).text;
+  mamodel=editRigRest(mamodel,2,{parent:1,x:17});
+  const original='[maanim]\r\n1\r\n1\r\n2,12,1,変更しない描画要素\r\n2\r\n0,255,1,0,保留\r\n1,240,1,0,保留\r\n';
+  const maanim=editRigKeys(mamodel,original,1,12,{x:25,y:2,angle:20});
+  const assets={imgcut,mamodel,maanim},traits={stop:[35,60],'weaken-resist':[40]};
+  const packed=encodeStudioPack([{id:'test',kind:'character',data:{...createCharacter('ally'),assets,traits}}]);
+  const [loaded]=decodeStudioPack(packed).entries;
+  assert.deepEqual(loaded.data.assets,assets);
+  assert.deepEqual(loaded.data.traits,traits);
+  assert.deepEqual(parseAssetText('imgcut',loaded.data.assets.imgcut).parsed.cuts.map(c=>c.name),['胴','耳']);
+  assert.equal(parseAssetText('mamodel',loaded.data.assets.mamodel).parsed.parts[2].parent,1);
+  assert(loaded.data.assets.maanim.includes(original.split('\r\n').slice(3).join('\r\n')));
+  const params={imgcutText:imgcut,modelText:mamodel,motionFiles:{maanim}};
+  const {project}=buildRigProject(params,null,true);
+  const at=(frame)=>buildNativeDrawPackets(project,'local',frame,{loop:false,useModelAnchor:false}).packets.find(packet=>packet.partIndex===2);
+  assert.notDeepEqual(at(0).positions,at(12).positions);
+  assert.equal(parseAssetText('maanim',maanim).parsed.maxFrame,12);
+});

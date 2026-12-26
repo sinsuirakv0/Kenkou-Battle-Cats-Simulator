@@ -29,11 +29,12 @@ export function initializeWorkspace(){
   const forgery=forgeryPages.includes(page);
   const studio=studioPages.includes(page)||forgery;
   const centeredDetail=['unit-detail','tunit-detail','stage-detail'].includes(page);
+  const characterWorkbench=page==='character-studio';
   // 出撃準備も表示倍率適用後の幅で判定し、両パネルで命令表を潰さない。
   const useDrawers=studio||page==='stage-sortie'||events||page==='gamatoto';
   const reserveCenter=centeredDetail||useDrawers;
   shell.classList.add('workspace');
-  const compactLayout=()=>innerWidth<800||(reserveCenter&&shell.clientWidth<(studio?900:780));
+  const compactLayout=()=>characterWorkbench||innerWidth<800||(reserveCenter&&shell.clientWidth<(studio?900:780));
   const detailPanelLimit=()=>Math.min(440,Math.floor((shell.clientWidth-370)/2));
   const titles={'forgery':'偽造','nyanko-club-forgery':'にゃんこクラブ偽造','character-studio':'キャラ作成','stage-studio':'ステージ作成','studio-pack':'作品パック','studio-guide':'素材ガイド','settings':'設定','inventory':'持ち物','stage-sortie':'出撃準備','formation':'キャラクター編成','stage-play':'ステージ Play','unit-motion':'キャラモーション','enemy-motion':'敵モーション','effect-motion':'その他モーション','unit-search':'キャラ検索','unit-detail':'キャラ詳細','tunit-search':'敵検索','tunit-detail':'敵詳細','stage-search':'ステージ検索','stage-detail':'ステージ詳細','display-settings':'DBの表示設定',home:'ホーム'};
   const title=page==='gacha'?'ガチャ一覧':titles[page]||main.querySelector('h1')?.textContent||'KBCS';
@@ -47,6 +48,8 @@ export function initializeWorkspace(){
   const store=()=>{try{localStorage.setItem('kbcs:workspace',JSON.stringify(state));}catch{}};
   const body=create('div','workspace-body');body.id='workspace-body';
   body.classList.toggle('workspace-centered-detail',centeredDetail);
+  // キャラ作成は本文側に常設の作業欄がある。アプリ共通欄は一時ドロワーだけ。
+  body.classList.toggle('workspace-character-creator',characterWorkbench);
   const editor=create('section','workspace-editor');editor.setAttribute('aria-label',title);
   const viewbar=create('div','workspace-viewbar','<span class="workspace-tab">'+title+'</span>');
   editor.append(viewbar,main);

@@ -13,6 +13,8 @@
 <script type="module" src="/src/shared/ui/studio-workspace.js"></script>
 <link rel="stylesheet" href="/src/features/motion/unit-action-preview.css">
 <link rel="stylesheet" href="/src/features/character-studio/style.css">
+<link rel="stylesheet" href="/src/features/character-studio/atlas.css">
+<link rel="stylesheet" href="/src/features/character-studio/rig.css">
 <script type="module" src="/src/features/character-studio/index.js"></script>
 </head>
 <body data-page="character-studio">
@@ -48,9 +50,13 @@
     <span id="character-kind" class="character-badge" hidden></span>
     <span data-studio-file-state></span>
     <button type="button" data-studio-open="left" aria-controls="workspace-left">下書き・保存</button>
-    <button type="button" data-studio-open="right" data-character-edit aria-controls="workspace-right">設定を編集</button>
+    <button type="button" data-studio-open="right" data-character-edit aria-controls="character-editor" hidden>能力値の入力欄</button>
   </header>
   <div id="character-files" data-studio-panel="left"></div>
+  <div class="studio-toolbar creator-file-actions" data-studio-panel="left">
+    <button type="button" id="character-open-pack">キャラパックを開く</button>
+    <input type="file" id="character-pack-file" accept=".kbczip" hidden>
+  </div>
   <div data-studio-panel="left" data-character-assets>
     <h3 class="workspace-section-heading">素材の選択</h3>
     <div data-catalog-source></div>
@@ -78,26 +84,121 @@
   <section class="studio-panel" id="character-start">
     <h2 class="studio-heading">作成するキャラを選択</h2>
     <div class="character-choices">
-      <button type="button" data-side="ally"><strong>味方キャラ</strong><span>生産コスト・再生産を設定</span></button>
-      <button type="button" data-side="enemy"><strong>敵キャラ</strong><span>倒したときのドロップ金額を設定</span></button>
+      <button type="button" data-side="ally"><strong>味方キャラ</strong><span>ネコの基本性能を下敷きにする</span></button>
+      <button type="button" data-side="enemy"><strong>敵キャラ</strong><span>手元の敵CSVの行を下敷きにする</span></button>
     </div>
-    <p class="studio-note">保存済みのキャラは「作品・素材」の下書きから開けます。公式データは変更しません。</p>
+    <div class="studio-toolbar creator-start-files">
+      <button type="button" data-studio-open="left" aria-controls="workspace-left">保存したキャラを開く</button>
+    </div>
   </section>
   <div id="character-workbench" hidden>
     <div class="character-switch">
       <div class="studio-toolbar character-tabs" role="tablist" aria-label="作業内容">
-        <button id="tab-stats" type="button" role="tab" aria-controls="character-stats" aria-selected="true">能力値</button>
-        <button id="tab-analysis" type="button" role="tab" aria-controls="character-analysis" aria-selected="false" tabindex="-1">キャラ解析</button>
-        <button id="tab-assets" type="button" role="tab" aria-controls="character-assets" aria-selected="false" tabindex="-1">素材編集</button>
+        <button id="tab-atlas" type="button" role="tab" aria-controls="character-atlas" aria-selected="true">切り出し</button>
+        <button id="tab-rig" type="button" role="tab" aria-controls="character-rig" aria-selected="false" tabindex="-1">組み立て・モーション</button>
+        <button id="tab-stats" type="button" role="tab" aria-controls="character-stats" aria-selected="false" tabindex="-1">性能</button>
+        <button id="tab-analysis" type="button" role="tab" aria-controls="character-analysis" aria-selected="false" tabindex="-1">解析</button>
+        <button id="tab-assets" type="button" role="tab" aria-controls="character-assets" aria-selected="false" tabindex="-1">上級</button>
       </div>
-      <button type="button" data-catalog-open aria-controls="workspace-left">既存素材を選ぶ</button>
-      <button type="button" data-studio-open="left" data-character-assets aria-controls="workspace-left">部位を選ぶ</button>
+      <div id="character-transfer-home"><div class="studio-toolbar creator-transfer" id="character-transfer">
+        <button type="button" id="character-open-materials">素材をまとめて開く</button>
+        <input type="file" id="character-material-files" accept=".png,.imgcut,.mamodel,.maanim" multiple hidden>
+        <label class="creator-stem">素材ID・形態 <input id="character-asset-stem" value="000_f" spellcheck="false" maxlength="8" size="8"></label>
+        <label class="visually-hidden" for="character-format">書き出す形式</label>
+        <select id="character-format">
+          <option value="pack">キャラパック</option>
+          <optgroup label="素材ファイル">
+            <option value="png">.png</option>
+            <option value="imgcut">.imgcut</option>
+            <option value="mamodel">.mamodel</option>
+            <option value="walk">00 移動 .maanim</option>
+            <option value="idle">01 待機 .maanim</option>
+            <option value="attack">02 攻撃 .maanim</option>
+            <option value="knockback">03 KB .maanim</option>
+          </optgroup>
+        </select>
+        <button type="button" id="character-export">書き出す</button>
+        <label class="creator-csv-toggle"><input type="checkbox" id="character-pack-csv" disabled>元CSVも同梱</label>
+      </div>
+      </div>
       <span id="character-readout"></span>
     </div>
     <p class="studio-status" id="character-validation" data-error="true" role="alert"></p>
     <button type="button" data-studio-fix hidden>入力箇所を修正</button>
-    <div id="character-layout">
-      <form class="studio-panel" id="character-editor" data-studio-panel="right" data-character-stats novalidate>
+    <section id="character-atlas" role="tabpanel" aria-labelledby="tab-atlas"></section>
+    <section id="character-rig" role="tabpanel" aria-labelledby="tab-rig" hidden></section>
+    <div id="character-layout" hidden>
+      <nav class="creator-section-jumps creator-performance-jumps" aria-label="性能・解析内の移動">
+        <a href="#character-performance-tools" data-creator-jump>絞り込み・素材</a>
+        <a href="#character-performance-main" data-creator-jump>表示</a>
+        <a href="#character-editor" data-creator-jump>数値設定</a>
+      </nav>
+      <aside class="studio-panel creator-performance-tools" id="character-performance-tools" aria-label="性能・解析の作業欄" tabindex="-1">
+        <section id="character-stats-tools" aria-labelledby="character-trait-filters-heading">
+          <h2 class="studio-heading" id="character-trait-filters-heading">特性の絞り込み</h2>
+          <label class="creator-text-filter">特性名<input id="character-trait-search" type="search" placeholder="特性名"></label>
+          <div id="character-trait-groups" class="creator-sidebar-actions" role="group" aria-label="特性カテゴリ">
+            <button type="button" data-trait-group="all" aria-pressed="true">すべて</button>
+            <button type="button" data-trait-group="特性" aria-pressed="false">特性</button>
+            <button type="button" data-trait-group="無効" aria-pressed="false">無効</button>
+            <button type="button" data-trait-group="耐性" aria-pressed="false">耐性</button>
+          </div>
+          <output id="character-trait-count" aria-live="polite" class="creator-sidebar-count"></output>
+          <nav class="creator-sidebar-outline" aria-label="性能で移動">
+            <a href="#character-traits-title" data-creator-jump>特性の設定へ</a>
+            <a href="#character-native" data-creator-jump>元CSVの操作へ</a>
+          </nav>
+        <details class="creator-native" id="character-native" tabindex="-1">
+          <summary>元CSVを使う</summary>
+          <div class="studio-toolbar">
+            <button type="button" id="character-csv-open">元CSVを開く</button>
+            <button type="button" id="character-csv-cat">ネコの性能に戻す</button>
+            <input type="file" id="character-csv-file" accept=".csv" hidden>
+            <label>行 <select id="character-csv-row" disabled></select></label>
+            <button type="button" id="character-csv-apply" disabled>行を取り込む</button>
+            <button type="button" id="character-csv-export" disabled>CSVを書き出す</button>
+          </div>
+          <p class="studio-note" id="character-csv-status"></p>
+          <p class="studio-note">元CSVの対応列だけを書き戻します。海外版のひな形は、お持ちの元CSVから選べます。本能の耐性、攻撃の判定範囲などは作品に保存してください。</p>
+        </details>
+        </section>
+        <section id="character-analysis-tools" aria-label="攻撃の確認" hidden>
+          <h2 class="studio-heading">攻撃の確認</h2>
+          <div class="studio-toolbar character-probe">
+            <label>確認距離<input id="character-distance" type="number" min="-100000" max="100000" step="0.25" value="0"></label>
+            <output id="character-damage" for="character-distance"></output>
+          </div>
+          <div class="studio-toolbar" id="character-jump"></div>
+        </section>
+        <div data-creator-file-dock></div>
+      </aside>
+      <div class="creator-performance-main" id="character-performance-main" tabindex="-1">
+      <section class="studio-panel" id="character-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
+        <div class="studio-toolbar character-subhead">
+          <h2>能力値プレビュー</h2>
+          <label><input type="checkbox" id="character-seconds">秒表示</label>
+        </div>
+        <div id="character-summary"></div>
+        <section class="creator-trait-panel" aria-labelledby="character-traits-title">
+          <div class="studio-toolbar creator-section-heading">
+            <h3 id="character-traits-title" tabindex="-1">特性・無効・耐性</h3>
+          </div>
+          <div id="character-traits"></div>
+          <p id="character-trait-empty" hidden>該当する特性がありません。</p>
+        </section>
+        <details>
+          <summary>計算方法・対応範囲</summary>
+          <p class="studio-note">1秒は30F。攻撃頻度はモーション長と「最終段の発生＋攻撃間隔の生値×2−1」の長い方です。DPSは全段合計×30÷攻撃頻度です。詳細画面と同じく味方は四捨五入、敵は切り捨てて表示します。</p>
+          <p class="studio-note">入力値をそのまま使い、レベル補正・本能・お宝・波動などの追加効果は含みません。戦闘への登録・出撃はできません。</p>
+        </details>
+      </section>
+      <section class="studio-panel" id="character-analysis" role="tabpanel" aria-labelledby="tab-analysis" hidden>
+        <div id="character-canvas" class="unit-action-panel"></div>
+        <p id="character-render-note" class="studio-note"></p>
+        <p class="studio-note">静止した相手1体への1周期分の直接攻撃を表示します。移動や追加効果を含む戦闘結果ではありません。ドラッグで移動、ホイール・ピンチで拡大縮小できます。</p>
+      </section>
+      </div>
+      <form class="studio-panel" id="character-editor" tabindex="-1" novalidate>
         <h2 class="studio-heading">基本設定</h2>
         <div class="character-fields">
           <label class="character-wide">キャラ名<input name="name" maxlength="80" required autocomplete="off"></label>
@@ -115,32 +216,12 @@
         <p class="studio-note">発生は0Fから。前方を正、後方を負として各段の攻撃範囲を指定します。感知射程とは別です。</p>
         <label class="field">説明<textarea name="description" rows="2" maxlength="500" placeholder="特徴や調整メモ"></textarea></label>
       </form>
-      <section class="studio-panel" id="character-stats" role="tabpanel" aria-labelledby="tab-stats">
-        <div class="studio-toolbar character-subhead">
-          <h2>能力値プレビュー</h2>
-          <label><input type="checkbox" id="character-seconds">秒表示</label>
-        </div>
-        <div id="character-summary"></div>
-        <details>
-          <summary>計算方法・対応範囲</summary>
-          <p class="studio-note">1秒は30F。攻撃頻度はモーション長と「最終段の発生＋攻撃間隔の生値×2−1」の長い方です。DPSは全段合計×30÷攻撃頻度です。詳細画面と同じく味方は四捨五入、敵は切り捨てて表示します。</p>
-          <p class="studio-note">入力値をそのまま使い、レベル補正・本能・お宝・波動などの追加効果は含みません。戦闘への登録・出撃はできません。</p>
-        </details>
-      </section>
-      <section class="studio-panel" id="character-analysis" role="tabpanel" aria-labelledby="tab-analysis" hidden>
-        <div id="character-canvas" class="unit-action-panel"></div>
-        <div class="studio-toolbar character-probe">
-          <label>確認距離<input id="character-distance" type="number" min="-100000" max="100000" step="0.25" value="0"></label>
-          <output id="character-damage" for="character-distance"></output>
-        </div>
-        <div class="studio-toolbar" id="character-jump"></div>
-        <p id="character-render-note" class="studio-note"></p>
-        <p class="studio-note">静止した相手1体への1周期分の直接攻撃を表示します。移動や追加効果を含む戦闘結果ではありません。ドラッグで移動、ホイール・ピンチで拡大縮小できます。</p>
-      </section>
     </div>
     <section id="character-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
       <div class="studio-toolbar character-subhead">
-        <h2>攻撃モーション素材</h2>
+        <h2>素材と攻撃モーションの詳細編集</h2>
+        <button type="button" data-catalog-open aria-controls="workspace-left">端末の既存素材を選ぶ</button>
+        <button type="button" data-studio-open="left" data-character-assets aria-controls="workspace-left">素材メニュー</button>
         <a href="/pages/studio-guide/#quickstart" data-studio-guide>素材の作り方</a>
         <span id="character-asset-length"></span>
         <button id="character-use-length" type="button" disabled>モーション長に反映</button>

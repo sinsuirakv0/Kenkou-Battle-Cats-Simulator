@@ -6,6 +6,10 @@ const id=name=>document.getElementById(name);
 const find=selector=>document.querySelector(selector);
 const panel=side=>id('workspace-'+side);
 const compact=()=>id('workspace-body').classList.contains('workspace-compact');
+function focusEditor(target){
+  target?.focus({preventScroll:true});
+  target?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
 function reveal(side,target){
   if(panel(side).hidden)find('[data-workspace-toggle="'+side+'"]').click();
   const node=target?.getClientRects().length&&!target.disabled?target:panel(side).querySelector('.workspace-close');
@@ -16,6 +20,11 @@ function reveal(side,target){
 function mountEditor(){
   for(const button of document.querySelectorAll('[data-studio-open]')){
     button.addEventListener('click',()=>{
+      if(button.hasAttribute('data-character-edit')){
+        if(!['stats','analysis'].some(tab=>id('tab-'+tab)?.getAttribute('aria-selected')==='true'))id('tab-stats')?.click();
+        focusEditor(id('character-editor')?.elements.namedItem('name'));
+        return;
+      }
       const side=button.dataset.studioOpen;
       let target;
       if(button.hasAttribute('data-character-assets')){
@@ -52,14 +61,14 @@ function mountCharacter(){
   };
   const editor=id('character-editor');
   watchErrors(id('character-validation'),()=>{
-    if(id('tab-assets').getAttribute('aria-selected')==='true')choose('stats');
+    if(!['stats','analysis'].some(tab=>id('tab-'+tab)?.getAttribute('aria-selected')==='true'))choose('stats');
     const target=editor.querySelector('[aria-invalid=true]');
     const hit=id('character-hit-index');
     if(hit&&target?.name.startsWith('attacks.')){
       hit.value=target.name.split('.')[1];
       hit.dispatchEvent(new Event('input'));
     }
-    reveal('right',target);
+    focusEditor(target||editor);
   });
   find('[data-catalog-open]').addEventListener('click',()=>{
     choose('assets');
