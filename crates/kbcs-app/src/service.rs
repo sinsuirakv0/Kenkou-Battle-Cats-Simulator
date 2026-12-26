@@ -1577,6 +1577,18 @@ impl Service {
                 .lock()
                 .map_err(|_| anyhow::anyhow!("音源のロック失敗"))?;
             let database = Database::open(&self.root, &self.region)?;
+            // Explicit camp-only source path: no fallback to external URLs or downloaded music cache.
+            if url.query_pairs().any(|(key, value)| key == "source" && value == "installed") {
+                ensure!(method == "GET", "音源操作が不正です");
+                ensure!(url.query_pairs().count() == 3, "音源の版指定が不正です");
+                let query = |name: &str| {
+                    url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned())
+                };
+                let build = query("localBuild").context("素材の版が指定されていません")?;
+                let revision = query("localRevision").context("素材の版が指定されていません")?;
+                let audio = kbcs_data::stage_media::installed_audio(&database, &self.root, id, &build, &revision)?;
+                return Ok(Reply { status: 200, mime: audio.mime, bytes: audio.bytes });
+            }
             let local_only = url
                 .query_pairs()
                 .any(|(key, value)| key == "source" && value == "local");

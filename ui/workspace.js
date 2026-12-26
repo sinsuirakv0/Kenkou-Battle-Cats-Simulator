@@ -21,6 +21,7 @@ export function initializeWorkspace(){
   navigation.querySelector('[data-page-reload]').addEventListener('click',()=>location.reload());
   const page=location.pathname.replace(/\/index\.html$/,'').split('/').filter(Boolean).at(-1)||'home';
   const events=page==='events';
+  const campSettingsButton=page==='gamatoto'?element('camp-open-settings'):null;
   const referenceCatalog=main.hasAttribute('data-reference-catalog');
   if(events)navigation.querySelector('[data-event-nav]').setAttribute('aria-current','page');
   const studioPages=['character-studio','stage-studio','studio-pack','studio-guide'];
@@ -29,7 +30,7 @@ export function initializeWorkspace(){
   const studio=studioPages.includes(page)||forgery;
   const centeredDetail=['unit-detail','tunit-detail','stage-detail'].includes(page);
   // 出撃準備も表示倍率適用後の幅で判定し、両パネルで命令表を潰さない。
-  const useDrawers=studio||page==='stage-sortie'||events;
+  const useDrawers=studio||page==='stage-sortie'||events||page==='gamatoto';
   const reserveCenter=centeredDetail||useDrawers;
   shell.classList.add('workspace');
   const compactLayout=()=>innerWidth<800||(reserveCenter&&shell.clientWidth<(studio?900:780));
@@ -132,13 +133,24 @@ export function initializeWorkspace(){
       event.preventDefault();element('workspace-'+drawer).querySelector('.workspace-close').click();
     });
     const leavePanel=event=>{
-      if(!drawer||event.target.closest('.workspace-panel,dialog,.workspace-edge,.workspace-controls'))return;
+      if(!drawer||event.target.closest('.workspace-panel,dialog,.workspace-edge,.workspace-controls,#camp-open-settings'))return;
       drawer=null;apply();
     };
     document.addEventListener('focusin',leavePanel);
     document.addEventListener('pointerdown',leavePanel);
   }
-  if(events){
+  if(page==='gamatoto'){
+    // キャンプの独立仮想設定だけを右パネルへ移動。戦闘プロフィールと共有しない。
+    right.panel.querySelector('h2').textContent='キャンプ設定';
+    edges.right.firstChild.textContent='キャンプ設定';
+    edges.right.setAttribute('aria-label','キャンプ設定を開く');
+    move('#camp-live-settings',right.content);
+    move('#camp-profile-reset',right.content);
+    campSettingsButton?.addEventListener('click',()=>{
+      if(right.panel.hidden)controls.querySelector('[data-workspace-toggle="right"]').click();
+      else right.panel.querySelector('.workspace-close').focus();
+    });
+  }else if(events){
     left.panel.querySelector('h2').textContent='イベント関連';move('#event-navigation',left.content);
   }else if(page==='settings'){
     left.panel.querySelector('h2').textContent='設定';move('#settings-navigation',left.content);
@@ -226,13 +238,14 @@ export function initializeWorkspace(){
     move('#enemy-capture-status',information);
   }
   for(const panel of [left.panel,right.panel]){const label=panel.querySelector('h2').textContent;panel.setAttribute('aria-label',label);panel.querySelector('.workspace-close').setAttribute('aria-label',label+'を閉じる');}
-  const profileEditor=referenceCatalog||studio||events||page.endsWith('-motion')||['formation','stage-play','stage-sortie','inventory','settings'].includes(page)?null:createSimulationSettings(right.content);
+  const profileEditor=referenceCatalog||studio||events||page.endsWith('-motion')||['formation','stage-play','stage-sortie','inventory','settings','gamatoto'].includes(page)?null:createSimulationSettings(right.content);
   window.addEventListener('kbcs:open-simulation-settings',()=>{state.right=true;if(compactLayout())state.left=false;store();apply();profileEditor?.open();});
   if(!settingsGroup.childElementCount)settingsGroup.remove();
   if(!left.content.childElementCount){
     const outline=create('nav','workspace-outline');outline.setAttribute('aria-label','このページの項目');left.content.append(outline);
     for(const [index,target]of [...main.querySelectorAll('h1,h2,details>summary')].entries()){
       const anchor=target.tagName==='SUMMARY'?target.parentElement:target;
+      if(page==='gamatoto'&&anchor.parentElement.closest('details'))continue;
       if(!anchor.id)anchor.id='workspace-section-'+index;addOutline(outline,anchor.id,target.textContent);
     }
   }
@@ -255,8 +268,9 @@ export function initializeWorkspace(){
       const separator=separators[side==='left'?0:1];separator.hidden=!shown;
       separator.setAttribute('aria-valuemin','200');separator.setAttribute('aria-valuemax',String(maximum));separator.setAttribute('aria-valuenow',String(width));
       const button=controls.querySelector('[data-workspace-toggle="'+side+'"]');button.disabled=!available[side];button.setAttribute('aria-expanded',String(shown));
-      button.title=(studio?panel.getAttribute('aria-label'):side==='left'?'左パネル':'右パネル')+'を'+(shown?'閉じる':'開く');button.setAttribute('aria-label',button.title);
+      button.title=((studio||page==='gamatoto'&&side==='right')?panel.getAttribute('aria-label'):side==='left'?'左パネル':'右パネル')+'を'+(shown?'閉じる':'開く');button.setAttribute('aria-label',button.title);
     }
+    campSettingsButton?.setAttribute('aria-expanded',String(!right.panel.hidden));
     const button=controls.querySelector('[data-workspace-toggle="bottom"]');button.setAttribute('aria-expanded',String(bottom.open));button.title='情報パネルを'+(bottom.open?'閉じる':'開く');button.setAttribute('aria-label',button.title);
   }
   new ResizeObserver(apply).observe(shell);

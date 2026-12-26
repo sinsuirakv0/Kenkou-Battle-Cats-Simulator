@@ -1,0 +1,83 @@
+/* アプリ操作領域と原本キャンプのCanvasを分離する。 */
+.camp-page h1{margin:0;font-size:1.12rem}
+.camp-heading,.camp-toolbar,.camp-meta,.camp-source-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem}
+.camp-heading{justify-content:space-between;margin-bottom:.4rem}
+.camp-mode-label,.camp-meta{font-size:.8rem;color:var(--color-muted)}
+.camp-page fieldset{border:0;padding:0;min-width:0;margin:0}
+.camp-toolbar{padding:.35rem 0}
+.camp-toolbar>div{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
+.camp-toolbar button,.camp-action-list button{min-height:32px}
+.camp-inline{display:inline-flex;align-items:center;gap:.3rem}
+.camp-inline select{max-width:100%;min-width:0}
+.camp-board{max-width:1500px;margin:auto;background:#121820;border:1px solid var(--color-border);overflow:hidden}
+#camp-canvas{display:block;background:#121820;width:100%;height:auto;aspect-ratio:1312/640;touch-action:none}
+.camp-meta{justify-content:space-between;margin-top:.3rem}
+#camp-status{display:block;min-height:1.3rem;font-size:.86rem;overflow-wrap:anywhere}
+#camp-status[data-error=true]{color:var(--color-error)}
+.camp-extra,.camp-controls-details{border:1px solid var(--color-border);margin:.3rem 0;padding:.45rem}
+.camp-extra summary,.camp-controls-details summary{cursor:pointer;font-size:.9rem}
+.camp-extra p{font-size:.84rem;margin:.4rem 0}
+.camp-action-list{display:flex;flex-wrap:wrap;gap:.3rem;padding-top:.5rem}
+.camp-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1px;margin:.35rem 0;background:var(--color-border);border:1px solid var(--color-border)}
+.camp-values>div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.5rem;padding:.3rem .45rem;background:var(--color-surface);min-width:0;font-size:.86rem}
+.camp-values dt,.camp-values dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.camp-values dd{text-align:right;font-variant-numeric:tabular-nums}
+.camp-profile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.4rem;padding-top:.4rem}
+.camp-profile-grid label{display:grid;gap:.24rem;font-size:.82rem;min-width:0}
+.camp-profile-grid input{min-width:0;width:100%;box-sizing:border-box}
+.camp-check{display:flex;align-items:flex-start;font-size:.83rem;gap:.3rem;margin:.45rem 0}
+#camp-diagnostics{font-size:.82rem;max-height:18rem;overflow:auto;padding-left:1.2rem;overflow-wrap:anywhere}
+.camp-dialog{max-width:min(32rem,calc(100% - 1.5rem));width:100%;border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text);padding:1rem}
+.camp-dialog::backdrop{background:#0009}
+.camp-dialog h2{font-size:1.1rem;margin:0 0 .5rem}
+#camp-dialog-message{white-space:pre-line;overflow-wrap:anywhere}
+.camp-dialog .camp-toolbar{justify-content:flex-end}
+.camp-visually-hidden{position:absolute;overflow:hidden;width:1px;height:1px;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:600px){.camp-toolbar button,.camp-action-list button{min-height:38px}.camp-values>div{padding:.3rem}.camp-profile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* 右workspaceの独立キャンプ設定。Canvasは変更せず、狭幅drawerでも横スクロールを作らない。 */
+.camp-live-settings,.camp-profile-reset{min-width:0;width:100%;box-sizing:border-box}
+.camp-live-settings form{min-width:0;margin:0}
+.camp-live-actions{display:grid;grid-template-columns:1fr 1.1fr;gap:4px;position:sticky;top:0;z-index:1;padding:4px 0;background:var(--color-surface)}
+.camp-live-actions button{min-height:32px;min-width:0;padding:4px;font-size:12px}
+#camp-live-status{display:block;min-height:1.3em;margin:3px 0 6px;font-size:11px;color:var(--color-muted);overflow-wrap:anywhere}
+#camp-live-status[data-error=true]{color:var(--color-error)}
+.camp-live-group{margin:0 0 7px;border:1px solid var(--color-border);min-width:0}
+.camp-live-group>summary{cursor:pointer;padding:5px 6px;font-size:12px;background:var(--color-surface)}
+.camp-live-grid{display:grid;gap:1px;min-width:0;background:var(--color-border)}
+.camp-live-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(74px,1.12fr);align-items:center;gap:4px;background:var(--color-surface);padding:4px 5px;min-width:0;font-size:11px}
+.camp-live-row span{overflow-wrap:anywhere}
+.camp-live-row input,.camp-live-row select{min-width:0;width:100%;box-sizing:border-box;padding:4px 3px;font-size:12px;font-variant-numeric:tabular-nums}
+.camp-live-row input:disabled,.camp-live-row select:disabled{opacity:.55}
+.camp-live-subgrid{display:grid;gap:1px;min-width:0}
+.camp-profile-reset{padding:5px;margin-top:8px}
+.camp-profile-reset fieldset{border:0;padding:0;min-width:0;margin:0}
+.camp-profile-reset .camp-profile-grid{grid-template-columns:1fr}
+@media(max-width:600px){.camp-live-actions button,.camp-live-row input,.camp-live-row select{min-height:36px}.camp-live-row{font-size:12px}}
+
+
+.camp-audio-controls{margin:.15rem 0;gap:.35rem;align-items:center;flex-wrap:wrap}
+.camp-audio-controls select{min-width:3.4em}
+.camp-audio-local{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;max-width:100%;overflow:hidden}
+.camp-audio-local label{min-width:0;max-width:100%}
+.camp-audio-local input{max-width:100%}
+.camp-audio-local output{flex-basis:100%;font-size:.85em;overflow-wrap:anywhere}
+
+.camp-audio-status{display:block;color:var(--muted);font-size:.82em;overflow-wrap:anywhere;margin:.1rem 0}
+
+
+/* よく使う操作はCanvasの直上。音声・検証・内部値は開いた時だけ表示。 */
+.camp-deck{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.3rem .65rem;max-width:1500px;margin:0 auto .4rem;padding:.3rem;border:1px solid var(--color-border);background:var(--color-surface);box-sizing:border-box}
+.camp-deck-group{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem;min-width:0}
+.camp-deck button{min-height:32px;min-width:0;padding:.2rem .5rem;white-space:nowrap}
+.camp-deck button[aria-pressed=true],.camp-deck button[aria-expanded=true]{border-color:var(--color-accent);color:var(--color-accent)}
+.camp-summary{display:flex;flex-wrap:wrap;gap:.25rem .45rem;margin:.35rem 0;font-size:.85rem;line-height:1.35}
+.camp-summary>div{display:flex;align-items:baseline;gap:.35rem;padding:.2rem .42rem;min-width:0;border:1px solid var(--color-border);background:var(--color-surface)}
+.camp-summary dt{white-space:nowrap;color:var(--color-muted)}
+.camp-summary dd{margin:0;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.camp-summary [data-active=true]{border-color:var(--color-accent)}
+.camp-result-line{min-height:1.35rem}
+.camp-retry-row button{margin:.22rem 0}
+.camp-retry-row:not(:has(button:not([hidden]))){display:none}
+@media(max-width:600px){.camp-deck button{min-height:40px}.camp-summary{font-size:.8rem}}

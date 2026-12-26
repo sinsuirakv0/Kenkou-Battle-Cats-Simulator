@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>ガマトト探検隊 | KBCS</title>
+  <link rel="icon" href="/images/kbc-logo.png">
+  <link rel="stylesheet" href="/src/shared/ui/site.css">
+  <link rel="stylesheet" href="/native.css">
+  <link rel="stylesheet" href="/src/features/camp/camp.css">
+  <script type="module" src="/src/app/main.js"></script>
+  <script type="module" src="/src/features/camp/camp-page.js"></script>
+</head>
+<body data-page="gamatoto">
+<div class="site-shell">
+  <a class="skip-link" href="#main">本文へ移動</a>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="KBCS ホーム"><img src="/images/kbc-logo.png" alt="" width="28" height="28"><span>KBCS</span></a>
+    <nav class="site-nav" aria-label="サイト"><a href="/">ホーム</a><a href="/pages/unit-search/">キャラ検索</a><a href="/pages/tunit-search/">敵検索</a><a href="/pages/stage-search/">ステージ</a></nav>
+    <div class="theme-switcher" role="group" aria-label="表示テーマ"><button type="button" class="theme-button" data-theme-value="original" aria-label="濃紺" title="濃紺"><span class="theme-dot theme-dot-original" aria-hidden="true"></span></button><button type="button" class="theme-button" data-theme-value="dark" aria-label="ダーク" title="ダーク"><span class="theme-dot theme-dot-dark" aria-hidden="true"></span></button><button type="button" class="theme-button" data-theme-value="light" aria-label="ライト" title="ライト"><span class="theme-dot theme-dot-light" aria-hidden="true"></span></button></div>
+    <button type="button" class="site-settings-trigger" data-site-settings>設定</button>
+  </header>
+  <main id="main" class="page-main camp-page">
+    <header class="camp-heading"><h1>ガマトト探検隊</h1><span class="camp-mode-label">オフライン検証</span></header>
+    <fieldset id="camp-controls" disabled>
+      <legend class="camp-visually-hidden">キャンプ操作</legend>
+      <section class="camp-deck" aria-label="操作盤">
+        <div class="camp-deck-group" role="group" aria-label="画面切り替え">
+          <button type="button" data-camp-view="expedition" aria-pressed="true">ガマトト</button>
+          <button type="button" data-camp-view="ototo" aria-pressed="false">オトート</button>
+          <button type="button" id="camp-open-settings" aria-controls="workspace-right" aria-expanded="false">数値設定</button>
+        </div>
+        <div class="camp-deck-group" role="group" aria-label="仮想時間の操作">
+          <button type="button" id="camp-pause" aria-label="一時停止" aria-pressed="false">一時停止</button>
+          <button type="button" id="camp-step" aria-label="1フレーム進める" title="一時停止して1フレーム進める">1F</button>
+          <button type="button" id="camp-jump-1" data-camp-jump="1" aria-label="仮想時刻を1時間進める">+1h</button>
+          <button type="button" id="camp-jump-3" data-camp-jump="3" aria-label="仮想時刻を3時間進める">+3h</button>
+          <button type="button" id="camp-jump-6" data-camp-jump="6" aria-label="仮想時刻を6時間進める">+6h</button>
+        </div>
+      </section>
+      <div class="camp-board">
+        <canvas id="camp-canvas" width="1312" height="640" aria-label="キャンプのゲーム画面" aria-describedby="camp-source camp-missing"></canvas>
+      </div>
+      <dl class="camp-summary" aria-label="キャンプの時刻と残り時間">
+        <div><dt>探検</dt><dd id="camp-timer">—</dd></div>
+        <div><dt>城開発</dt><dd id="camp-ototo-timer">—</dd></div>
+        <div><dt>仮想時刻</dt><dd id="camp-clock">—</dd></div>
+      </dl>
+      <div class="camp-result-line">
+        <output id="camp-status" role="status" aria-live="polite">読み込み中…</output>
+      </div>
+      <details class="camp-controls-details">
+        <summary>画面のボタン（キーボード操作）</summary>
+        <div id="camp-actions" class="camp-action-list" role="group" aria-label="操作可能な項目"></div>
+      </details>
+      <details class="camp-extra">
+        <summary>詳細・検証</summary>
+        <dl class="camp-values">
+          <div><dt>状態</dt><dd id="camp-phase">—</dd></div>
+          <div><dt>ガマトトLv</dt><dd id="camp-level">—</dd></div>
+          <div><dt>XP</dt><dd id="camp-xp">—</dd></div>
+          <div><dt>隊員 / 助手</dt><dd id="camp-members">—</dd></div>
+          <div><dt>シード / 消費</dt><dd id="camp-rng">—</dd></div>
+        </dl>
+        <details class="camp-extra">
+          <summary>神社・袋の検証</summary>
+          <p>仮想の出現条件です。実際の開催とは連動しません。</p>
+          <div class="camp-toolbar">
+            <button type="button" id="camp-shrine-fixture">神社の来訪</button>
+            <label class="camp-inline">種類 <select id="camp-bag-choice" aria-label="袋の出現条件"></select></label>
+            <button type="button" id="camp-bag-fixture">袋を配置</button>
+          </div>
+        </details>
+        <button type="button" id="camp-export">状態・乱数記録JSON</button>
+      </details>
+    </fieldset>
+    <div class="camp-retry-row"><button type="button" id="camp-retry" hidden>素材を再読込</button></div>
+    <details class="camp-extra">
+      <summary>音声・データ</summary>
+      <div class="camp-toolbar camp-audio-controls" role="group" aria-label="音声設定">
+        <button id="camp-audio-enable" type="button" disabled>音声を開始</button>
+        <label class="camp-inline">BGM <select id="camp-bgm-level" aria-label="BGM音量"><option value="0">OFF</option><option value="1">小</option><option value="2">中</option><option value="3" selected>大</option></select></label>
+        <label class="camp-inline">SE <select id="camp-se-level" aria-label="効果音量"><option value="0">OFF</option><option value="1">小</option><option value="2">中</option><option value="3" selected>大</option></select></label>
+      </div>
+      <output id="camp-audio-status" class="camp-audio-status" role="status">インストール済み音源のみ再生。素材がない場合は無音です。</output>
+      <div class="camp-meta"><span id="camp-source">統合データを確認中…</span><span id="camp-missing"></span></div>
+      <div class="camp-toolbar camp-source-tools">
+        <button type="button" id="camp-reload">素材を再読込</button>
+        <a href="/pages/settings/#data">データ管理</a>
+      </div>
+    </details>
+    <section id="camp-live-settings" class="camp-live-settings" aria-label="現在の仮想プロフィール">
+      <form id="camp-live-form">
+        <div class="camp-live-actions"><button type="submit" id="camp-live-apply" disabled>反映</button><button type="button" id="camp-live-refresh" disabled>現在値に更新</button></div>
+        <output id="camp-live-status" role="status">キャンプデータを確認中</output>
+        <div id="camp-live-fields"></div>
+      </form>
+    </section>
+    <details id="camp-profile-reset" class="camp-extra camp-profile-reset">
+      <summary>新規プロフィール・初期設定</summary>
+      <form id="camp-profile">
+        <fieldset disabled>
+          <div class="camp-profile-grid">
+            <label>シード<input name="seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
+            <label>ユーザーランク<input name="rank" type="number" min="0" max="999999" step="1" value="1600" required></label>
+            <label>ネコカン<input name="catfood" type="number" min="0" max="9999999" step="1" value="100" required></label>
+            <label>開始時刻（時）<input name="hour" type="number" min="0" max="23" step="1" value="12" required></label>
+            <label>XP<input name="xp" type="number" min="0" max="999999999" step="1" value="1000000" required></label>
+            <label>ネコビタン各種<input name="vitamin" type="number" min="0" max="9999" step="1" value="3" required></label>
+            <label>素材各種<input name="material" type="number" min="0" max="9999" step="1" value="20" required></label>
+            <label>助手<input name="assistant" type="number" min="0" max="5" step="1" value="2" required></label>
+            <label>砲攻撃Lv<input name="attackLevel" type="number" min="0" max="60" step="1" value="0" required></label>
+            <label>砲チャージLv<input name="chargeLevel" type="number" min="0" max="60" step="1" value="0" required></label>
+            <label>砲射程Lv<input name="rangeLevel" type="number" min="0" max="60" step="1" value="0" required></label>
+            <label>開催扱いのイベントID<input name="events" type="text" placeholder="例: 5000,5001" maxlength="128"></label>
+            <label>隊員試行数（検証入力）<input name="memberAttempts" type="text" placeholder="未確定・空欄推奨" maxlength="24"></label>
+          </div>
+          <label class="camp-check"><input type="checkbox" name="unlockOtoto" checked> 仮想プロフィールのオトートを解放</label>
+          <label class="camp-check"><input type="checkbox" name="previewUnknown"> 未確定の神社条件・人物演出を暫定値で検証する（本家同値ではありません）</label>
+          <div class="camp-toolbar"><button type="submit">新規プロフィールで開始</button></div>
+        </fieldset>
+      </form>
+    </details>
+    <details class="camp-extra">
+      <summary>検証範囲・不足原本</summary>
+      <p>対象は導入済み日本版データを利用する独立したローカル状態です。公式サーバー、実アカウント、ゲームの保存データ、広告・課金とは接続しません。未確定の抽選係数は保留し、明示した試験入力だけを使います。UIと乱数の実機完全一致は未検証。</p>
+      <div class="camp-audio-local">
+        <label>音源ID <select id="camp-audio-id" aria-label="選択する音源ID"></select></label>
+        <label>ローカル音源 <input id="camp-audio-file" type="file" accept=".ogg,.wav,.mp3,.m4a"></label>
+        <p>自分のローカル音源を選択して、指定したIDで再生できます。外部送信・保存は行いません。</p>
+      </div>
+      <ul id="camp-diagnostics"></ul>
+    </details>
+  </main>
+</div>
+</body>
+</html>

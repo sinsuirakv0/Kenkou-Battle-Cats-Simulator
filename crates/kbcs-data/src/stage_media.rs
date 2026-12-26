@@ -435,6 +435,50 @@ fn decoded_audio(mime: &'static str, bytes: Vec<u8>) -> Result<Audio> {
         bytes: wave,
     })
 }
+// Strict installed snapshot only. Never consult the external music catalog/cache.
+pub fn installed_audio(
+    database: &Database,
+    root: &std::path::Path,
+    id: i64,
+    build: &str,
+    revision: &str,
+) -> Result<Audio> {
+    ensure!(matches!(id, 7 | 10 | 11 | 14 | 15 | 16 | 29 | 42 | 52 | 53 | 54 | 55), "キャンプ音源ID未対応");
+    let metadata = database.metadata()?;
+    ensure!(!build.is_empty() && metadata.get("build_id").is_some_and(|v| v == build)
+        && revision.len() == 40 && revision.bytes().all(|v| v.is_ascii_hexdigit())
+        && metadata.get("revision").is_some_and(|v| v == revision), "統合データ版不一致");
+    let (origin, _) = crate::source::snapshot_origin(root, &metadata)?;
+    ensure!(!origin.contains("://") && !origin.starts_with(r"\\") && !origin.starts_with("//"), "ローカル原本フォルダを指定してください");
+    let installed = std::path::Path::new(&origin).canonicalize()?;
+    ensure!(installed.is_dir(), "ローカル原本フォルダなし");
+    for folder in ["assets", "music"] {
+        for (extension, mime) in [("ogg","audio/ogg"),("caf","audio/x-caf"),("mp3","audio/mpeg")] {
+            let path = format!("{folder}/snd{id:03}.{extension}");
+            let entry = database.connection.query_row(
+                "SELECT original_path, sha256, size FROM asset_reference WHERE path=?",
+                [&path],
+                |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,i64>(2)?)),
+            ).optional()?;
+            if let Some((relative, sha, size)) = entry {
+                crate::source::safe_path(&relative)?;
+                let source = installed.join(relative).canonicalize()?;
+                ensure!(source.starts_with(&installed) && source.is_file(), "音源の原本パスが不正です");
+                ensure!((1..=32*1024*1024).contains(&size) && source.metadata()?.len() == size as u64, "音源サイズ不一致");
+                let bytes = {
+                    use std::io::Read;
+                    let mut bytes = Vec::with_capacity(size as usize);
+                    std::fs::File::open(source)?.take(size as u64 + 1).read_to_end(&mut bytes)?;
+                    bytes
+                };
+                ensure!(bytes.len() == size as usize && crate::source::hash(&bytes) == sha, "音源SHA-256不一致");
+                return decoded_audio(mime, bytes);
+            }
+        }
+    }
+    anyhow::bail!("導入済み音源なし")
+}
+
 pub fn audio(database: &Database, root: &std::path::Path, id: i64) -> Result<Audio> {
     read_audio(database, root, id, false)
 }
@@ -608,4 +652,67 @@ pub fn image_size(database: &Database, path: &str) -> Result<[i32; 2]> {
         i32::try_from(u32::from_be_bytes(header[16..20].try_into()?))?,
         i32::try_from(u32::from_be_bytes(header[20..24].try_into()?))?,
     ])
+}
+
+#[cfg(test)]
+mod installed_audio_tests {
+    use super::*;
+    fn return_guide_audio_cue_check(db: &Database, root: &std::path::Path, revision: &str, fixture: &[u8]) -> Result<()> {
+        // Cue 42 is emitted by the return-guide control. Use inert fixture data only.
+        let hash = crate::source::hash(fixture);
+        db.connection.execute(
+            "INSERT INTO asset_reference VALUES ('assets/snd042.ogg','local','ogg',?1,?2)",
+            rusqlite::params![hash, fixture.len() as i64],
+        )?;
+        assert_eq!(installed_audio(db, root, 42, "a", revision)?.bytes, fixture);
+        Ok(())
+    }
+    #[test]
+    fn installed_audio_rejects_unpinned_and_missing_without_other_sources() -> Result<()> {
+        let connection = rusqlite::Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE metadata(key, value);
+             CREATE TABLE source_file(path,original_path,source_kind,sha256,bytes);
+             CREATE TABLE asset_reference(path,original_path,source_kind,sha256,size);
+             INSERT INTO metadata VALUES ('build_id','a');
+             INSERT INTO metadata VALUES ('revision','0000000000000000000000000000000000000000');",
+        )?;
+        // Test routing only: these bytes are an inert marker, not a recording.
+        let fixture = b"OggS-fixture-marker";
+        let hash = crate::source::hash(fixture);
+        connection.execute(
+            "INSERT INTO source_file VALUES ('assets/snd052.ogg','local','ogg',?1,?2)",
+            rusqlite::params![&hash, &fixture[..]],
+        )?;
+        connection.execute(
+            "INSERT INTO asset_reference VALUES ('assets/snd052.ogg','local','ogg',?1,?2)",
+            rusqlite::params![&hash, fixture.len() as i64],
+        )?;
+        let dir = std::env::temp_dir().join(format!("kbcs-installed-audio-{}",std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("local"),fixture)?;
+        connection.execute("INSERT INTO metadata VALUES ('origin',?1)",[dir.to_str().context("fixture path")?])?;
+        let db = Database { connection };
+        let revision = "0".repeat(40);
+        let root = dir.as_path();
+        let audio = installed_audio(&db,root,52,"a",&revision)?;
+        assert_eq!(audio.mime,"audio/ogg");
+        assert_eq!(audio.bytes.as_slice(),fixture);
+        return_guide_audio_cue_check(&db, root, &revision, fixture)?;
+        assert!(installed_audio(&db,root,52,"other",&revision).is_err());
+        assert!(installed_audio(&db,root,52,"a","other").is_err());
+        assert!(installed_audio(&db,root,0,"a",&revision).is_err());
+        assert!(installed_audio(&db,root,11,"a",&revision).is_err());
+        // Same-size altered original must fail SHA validation, not use the untouched database copy.
+        let altered = vec![0_u8; fixture.len()];
+        std::fs::write(dir.join("local"), altered)?;
+        assert!(installed_audio(&db,root,52,"a",&revision).is_err());
+        // Stored-source row is present, but missing on-disk original must not use it or a remote cache.
+        std::fs::remove_file(dir.join("local"))?;
+        assert!(installed_audio(&db,root,52,"a",&revision).is_err());
+        db.connection.execute("UPDATE metadata SET value='https://github.com/example/fixture' WHERE key='origin'",[])?;
+        assert!(installed_audio(&db,root,52,"a",&revision).is_err());
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
 }

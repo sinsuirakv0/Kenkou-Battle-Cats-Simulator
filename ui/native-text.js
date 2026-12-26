@@ -5,8 +5,15 @@ function prepareText(weight){
  if(preparation.has(weight))return preparation.get(weight);
  const pending=loadNativeFonts(weight).then(fonts=>{
   const diagnostics={renderer:'browser-legacy',reason:'android-reference-pending',weight,fonts};
-  if(fonts.some(font=>font.status==='missing'||font.status==='error'))console.warn('[KBCS text]',diagnostics);
+  if(fonts.some(font=>font.status!=='loaded')){
+   // Keep concurrent loads coalesced, but allow the next explicit boot to retry.
+   if(preparation.get(weight)===pending)preparation.delete(weight);
+   console.warn('[KBCS text]',diagnostics);
+  }
   return diagnostics;
+ },error=>{
+  if(preparation.get(weight)===pending)preparation.delete(weight);
+  throw error;
  });
  preparation.set(weight,pending);
  return pending;

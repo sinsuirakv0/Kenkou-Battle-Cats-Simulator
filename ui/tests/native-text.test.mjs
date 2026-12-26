@@ -24,7 +24,7 @@ test('text preparation keeps the browser fallback when a font fails', async t=>{
  assert.deepEqual((await bold).fonts.map(({status})=>status),['loaded','loaded']);
  assert.deepEqual(calls,[
   ['400 16px "KBCS Roboto"','A'],['400 16px "KBCS Noto CJK JP"','\u3042'],
-  ['700 16px "KBCS Roboto"','A'],['700 16px "KBCS Noto CJK JP Bold"','\u3042'],
+  ['700 16px "KBCS Noto CJK JP Bold"','\u3042'],
  ]);
  assert.equal(console.warn.mock.callCount(),1);
 });
