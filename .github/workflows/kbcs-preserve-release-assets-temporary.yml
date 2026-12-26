@@ -1,5 +1,5 @@
-name: Temporary native analysis Release preservation
-run-name: Preserve native analysis Releases (temporary, private destination)
+name: Temporary native analysis Release preservation (123 selected assets)
+run-name: Preserve the authorized 123 analysis assets (temporary, private destination)
 on:
   workflow_dispatch:
     inputs:
@@ -8,7 +8,12 @@ on:
         type: string
         required: true
       confirm_private_actions_disabled:
-        description: KBCS-dev Actions are disabled and the approved manifest is unchanged
+        description: KBCS-dev Actions are disabled and the original metadata inventory is unchanged
+        type: boolean
+        required: true
+        default: false
+      confirm_scope_123:
+        description: Preserve only 16.1.0 and 16.1.1 analysis Releases (123 assets); exclude the other 510
         type: boolean
         required: true
         default: false
@@ -31,9 +36,10 @@ jobs:
       github.run_attempt == '1' &&
       github.sha == inputs.expected_commit &&
       github.workflow_sha == inputs.expected_commit &&
-      inputs.confirm_private_actions_disabled
+      inputs.confirm_private_actions_disabled &&
+      inputs.confirm_scope_123
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 210
     environment:
       name: kbcs-release-preserve-temporary
     defaults:
@@ -81,11 +87,11 @@ jobs:
             curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --max-time 90 --max-filesize 1000000 --output "$name" "$base/$name"
           done
           sha256sum --check <<'HASHES'
-          aed70ca551640f2aeff0414b38c395e9f265975bbb65108b8fb5b99059198205  preserve_releases.py
+          e36cccc953de78aa3b4c70c42063949574b8f47298c92d993a251f76bcd93c2c  preserve_releases.py
           94e0acba994df4ee9d6ce69278961cd5a5c9891a5ce170a467b8b14c586a56e0  release-manifest.json
           HASHES
           python3 -I preserve_releases.py --offline-plan
-      - name: Preserve approved assets to the verified private repository
+      - name: Preserve only the 123 approved assets to the verified private repository
         env:
           GH_TOKEN: ${{ secrets.KBCS_PRESERVE_TOKEN }}
           KBCS_RUNNER_DEBUG: ${{ runner.debug }}
@@ -97,8 +103,8 @@ jobs:
           export GH_CONFIG_DIR="$RUNNER_TEMP/kbcs-release-preservation-gh"
           cd "$RUNNER_TEMP/kbcs-release-preservation-input"
           python3 -I preserve_releases.py \
-            --execute --confirm-private-actions-disabled \
-            --phase all --continuous --max-writes 700 --max-minutes 315 \
+            --execute --confirm-private-actions-disabled --confirm-scope-123 \
+            --phase all --continuous --max-writes 150 --max-minutes 180 \
             --quiet --fresh-runner --require-complete \
             --workdir "$RUNNER_TEMP/kbcs-release-preservation-work"
 

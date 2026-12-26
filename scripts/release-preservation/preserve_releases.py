@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Owner-run, exact-byte Release preservation; no public writes, no token extraction.
 
-Production constants pin both repository identities and the approved 633-asset manifest.
+Production constants pin both repository identities, the original 633-asset metadata
+inventory, and the separately authorized 123-asset transfer scope. Only the
+selected two analysis Releases may be downloaded or written.
 Default is read-only preflight. --execute is required for writes to PRIVATE KBCS-dev.
 """
 import argparse
@@ -30,6 +32,17 @@ DEST = "sinsuirakv0/KBCS-dev"
 MANIFEST_SHA = "94e0acba994df4ee9d6ce69278961cd5a5c9891a5ce170a467b8b14c586a56e0"
 MANIFEST_COUNT = 633
 MANIFEST_BYTES = 24933340638
+# The full source inventory above is read-only audit evidence; it is NOT transfer authority.
+TRANSFER_SCOPE = {
+    "native-analysis-16.1.1-arm64-v8a-8e7a87de323554c9": (
+        "1d0d39bfdbb5363e0cebebefef95de38d73ca7fb", 485985437, 61, 1709415276, 7),
+    "native-analysis-16.1.0-arm64-v8a-d54b323c1fe3ccbb": (
+        "fec795aea24fe9d8a1256283db9759afc7d26c7c", 481075517, 62, 2067434597, 8),
+}
+TRANSFER_COUNT = 123
+TRANSFER_BYTES = 3776849873
+TRANSFER_OPERATIONAL = 15
+TRANSFER_CATEGORIES = {"checkpoint_archive","checkpoint_sidecar","structure_current","tracking_gzip_active"}
 CHECKPOINT = re.compile(r"checkpoint-(\d+)-(\d+)-(\d+)\.tgz")
 HEX = re.compile(r"sha256:[0-9a-f]{64}")
 TAG = re.compile(r"native-(?:analysis-\d+\.\d+\.\d+-arm64-v8a-[a-f0-9]{16}|v15\.7\.2)")
@@ -93,6 +106,43 @@ def validate_manifest(path):
             expect(PurePosixPath(a["name"]).suffix.lower() not in MEDIA_SUFFIX|RAW_SUFFIX,"Prohibited raw file name")
     expect(n==MANIFEST_COUNT and size==MANIFEST_BYTES,"Manifest count/size changed")
     return releases
+
+
+def require_transfer_release(r):
+    """Fail before any selected-release mutation/download if the approved scope differs."""
+    expect(r.get("tag") in TRANSFER_SCOPE,"Release is outside the authorized 123-asset transfer scope")
+    oid, release_id, count, total, operations = TRANSFER_SCOPE[r["tag"]]
+    expect((r["tag_oid"],r["release_id"],len(r["assets"]),sum(a["size"] for a in r["assets"]),
+            sum(a["priority"] in OPERATIONS for a in r["assets"]))==(oid,release_id,count,total,operations),
+           "Approved transfer release identity/count/size changed")
+    expect(all(a["category"] in TRANSFER_CATEGORIES for a in r["assets"]),"Unapproved transfer category")
+    expected={a["name"] for a in r["assets"]}
+    archives={a["name"] for a in r["assets"] if a["category"]=="checkpoint_archive"}
+    sidecars={a["name"] for a in r["assets"] if a["category"]=="checkpoint_sidecar"}
+    run=50000207555 if r["tag"].startswith("native-analysis-16.1.1-") else 49206169876
+    expected_archives={f"checkpoint-{run}-1-{n}.tgz" for n in range(0,88,3)}
+    expected_extra={"native-structure-000c93520d771d366d32.tar"}
+    if run==49206169876:expected_extra.add("native-tracking-7d6720e8c72c824877fc6255.sqlite.gz")
+    expect(archives==expected_archives and sidecars=={name+".json" for name in expected_archives} and
+           expected==archives|sidecars|expected_extra and len(expected)==count,
+           "Approved transfer asset names/pairs changed")
+    expected_priority={f"checkpoint-{run}-1-{n}.tgz" for n in (81,84,87)}
+    expected_priority|={name+".json" for name in expected_priority}
+    expected_priority|=expected_extra
+    expect({a["name"] for a in r["assets"] if a["priority"] in OPERATIONS}==expected_priority,
+           "Approved operational checkpoint set changed")
+
+
+def transfer_releases(inventory):
+    selected=[r for r in inventory if r.get("tag") in TRANSFER_SCOPE]
+    expect(len(selected)==len(TRANSFER_SCOPE) and {r["tag"] for r in selected}==set(TRANSFER_SCOPE),
+           "Approved two-Release scope is absent or duplicated")
+    for r in selected:require_transfer_release(r)
+    expect(sum(len(r["assets"]) for r in selected)==TRANSFER_COUNT and
+           sum(a["size"] for r in selected for a in r["assets"])==TRANSFER_BYTES and
+           sum(a["priority"] in OPERATIONS for r in selected for a in r["assets"])==TRANSFER_OPERATIONAL,
+           "Selected transfer inventory differs from the 123-asset approval")
+    return selected
 
 
 def asset_tuple(a):
@@ -188,7 +238,7 @@ def release_assets(r):
 
 
 def ordered_assets(releases):
-    # 79 operational assets first, newest versions first; exact pair/legacy inventory before archive.
+    # Approved operational assets first, newest version first; sidecar before archive.
     def key(r,a):
         version=(0,0,0) if r["tag"]=="native-v15.7.2" else tuple(map(int,r["tag"].split("-")[2].split(".")))
         priority=0 if a["priority"] in OPERATIONS else 1
@@ -260,8 +310,19 @@ class Gh:
         return run.stdout
     def api(self,path,method="GET",body=None):
         if method!="GET":
-            expect(path.startswith(f"/repos/{DEST}/releases") and method in {"POST","PATCH"} and body is not None,
-                   "Refusing any non-private-release mutation")
+            expect(isinstance(body,dict),"Missing private Release mutation body")
+            if method=="POST":
+                expect(path==f"/repos/{DEST}/releases" and body.get("tag_name") in TRANSFER_SCOPE and
+                       body.get("target_commitish")==TRANSFER_SCOPE[body["tag_name"]][0] and body.get("draft") is True,
+                       "Refusing unauthorized private Release creation")
+            elif method=="PATCH":
+                expect(re.fullmatch(re.escape(f"/repos/{DEST}/releases/")+r"[1-9][0-9]*",path) and
+                       set(body)=={"draft","prerelease","make_latest"} and body["draft"] is False and body["make_latest"]=="false",
+                       "Refusing unauthorized private Release mutation")
+                current=self.get_release(int(path.rsplit("/",1)[1]))
+                expect(current.get("tag_name") in TRANSFER_SCOPE,"Refusing non-selected private Release mutation")
+            else:
+                raise Stop("Refusing any non-private-release mutation")
         args=["api","--hostname","github.com","--method",method,path]
         if body is not None:args.extend(["--input","-"])
         return json.loads(self.call(args,body))
@@ -289,16 +350,20 @@ class Gh:
     def get_release(self,release_id):
         return self.api(f"/repos/{DEST}/releases/{int(release_id)}")
     def verify_tag(self,r):
+        require_transfer_release(r)
         actual=self.api(f"/repos/{DEST}/git/ref/tags/"+urllib.parse.quote(r["tag"],safe=""))
         expect(actual["ref"]=="refs/tags/"+r["tag"] and actual["object"]["sha"]==r["tag_oid"],
                f"Private tag not preserved exactly: {r['tag']}")
     def create(self,r):
+        require_transfer_release(r)
         # Tag is pre-existing and verified; no git refs are mutated by this script.
         return self.api(f"/repos/{DEST}/releases","POST",{"tag_name":r["tag"],"target_commitish":r["tag_oid"],
               "name":r["name"],"body":r["body"],"draft":True,"prerelease":r["source_prerelease"],"make_latest":"false"})
     def upload(self,r,release_id,local):
         # The owner enters a short-lived fine-grained GH_TOKEN directly in the authorized
         # terminal. Do not extract a stored CLI token. Exact MIME is supplied explicitly.
+        require_transfer_release(r)
+        verify_destination_assets(r,self.get_release(release_id))
         asset=release_assets(r).get(local.name)
         expect(asset is not None and local.is_file(),"Unapproved asset filename")
         token=os.environ.get("GH_TOKEN")
@@ -332,6 +397,8 @@ class Gh:
         except (OSError,urllib.error.URLError):
             raise Stop("Private upload interrupted; reconcile destination before retry") from None
     def publish(self,r,release_id):
+        require_transfer_release(r)
+        expect(verify_destination_assets(r,self.get_release(release_id))==set(release_assets(r)),"Refusing to publish an incomplete approved Release")
         return self.api(f"/repos/{DEST}/releases/{int(release_id)}","PATCH",
                         {"draft":False,"prerelease":r["source_prerelease"],"make_latest":"false"})
 
@@ -375,6 +442,9 @@ class Work:
             expect(target.is_file() and not target.is_symlink(),"Unsafe staged asset cleanup")
             target.unlink()
     def get(self,public,source,r,a,local_material=None):
+        require_transfer_release(r)
+        expect(release_assets(r).get(a["name"])==a and local_material is None,
+               "Unapproved transfer asset or local legacy source")
         destination=self.target(a)
         if destination.exists():
             expect(destination.is_file() and destination.stat().st_size==a["size"] and digest(destination)==a["digest"],
@@ -441,6 +511,8 @@ class Mutations:
 
 
 def transfer_format(work,public,source,r,a,path,legacy_file):
+    require_transfer_release(r)
+    expect(release_assets(r).get(a["name"])==a and legacy_file is None,"Unapproved asset format check")
     cat=a["category"]; names=release_assets(r)
     # For modern checkpoint archive, validate the source JSON member inventory first.
     # Sidecar itself is uploaded as an unchanged asset.
@@ -467,7 +539,9 @@ def transfer_format(work,public,source,r,a,path,legacy_file):
 
 
 def prepare_receipt(work,public,source,r,a):
-    """Inspect textual sidecar BEFORE external download of archive, never extract legacy."""
+    """Inspect textual sidecar BEFORE external download of an approved archive."""
+    require_transfer_release(r)
+    expect(release_assets(r).get(a["name"])==a,"Unapproved receipt asset")
     names=release_assets(r)
     if a["category"]=="checkpoint_archive":
         side=names[a["name"]+".json"]
@@ -494,8 +568,7 @@ def snapshot_counts(releases,live):
 
 
 def authorize_actions(args):
-    if os.environ.get("GITHUB_ACTIONS")!="true" and not getattr(args,"fresh_runner",False):
-        return
+    # The narrowed transfer is authorized only through the reviewed Actions workflow.
     env=os.environ
     expected=env.get("KBCS_EXPECTED_COMMIT","")
     repo=env.get("GITHUB_REPOSITORY","")
@@ -519,25 +592,33 @@ def authorize_actions(args):
     sender=payload.get("sender",{});repository=payload.get("repository",{});inputs=payload.get("inputs",{})
     expect(sender.get("id")==OWNER_ID and sender.get("login")==OWNER and sender.get("type")=="User" and
            repository.get("id")==SOURCE_ID and repository.get("private") is False and
-           inputs.get("expected_commit")==expected and inputs.get("confirm_private_actions_disabled") in (True,"true"),
+           inputs.get("expected_commit")==expected and inputs.get("confirm_private_actions_disabled") in (True,"true") and
+           inputs.get("confirm_scope_123") in (True,"true"),
            "Workflow dispatch payload did not match authorized owner/private-action acknowledgement")
 
 
 def run(args):
-    releases=validate_manifest(args.manifest)
+    inventory=validate_manifest(args.manifest)
+    releases=transfer_releases(inventory)
     pairs=ordered_assets(releases)
-    expect(sum(a["priority"] in OPERATIONS for _,a in pairs)==79,"Operational priority count changed")
+    expect(sum(a["priority"] in OPERATIONS for _,a in pairs)==TRANSFER_OPERATIONAL,"Operational priority count changed")
     if args.offline_plan:
-        print(json.dumps({"assets":633,"bytes":MANIFEST_BYTES,"operational_assets":79,"releases":11,"manifest_sha256":MANIFEST_SHA}))
+        print(json.dumps({"assets":TRANSFER_COUNT,"bytes":TRANSFER_BYTES,"operational_assets":TRANSFER_OPERATIONAL,
+                          "releases":len(TRANSFER_SCOPE),"read_only_inventory_assets":MANIFEST_COUNT,
+                          "read_only_inventory_releases":len(inventory),"excluded_assets":MANIFEST_COUNT-TRANSFER_COUNT,
+                          "manifest_sha256":MANIFEST_SHA}))
         return
-    if args.execute:authorize_actions(args)
+    if args.execute:
+        expect(getattr(args,"confirm_scope_123",False),"Execution requires explicit confirmation of the 123-asset scope")
+        authorize_actions(args)
     gh=Gh(); public=Public()
     gh.owner_check()
-    source=public.pin(releases)
+    source=public.pin(inventory)
     for r in releases:gh.verify_tag(r)
     live=gh.releases()
     present,copied,ops=snapshot_counts(releases,live)
-    print(f"Preflight exact tags 11, assets already verified {copied}/633, operational {ops}/79",flush=True)
+    print(f"Preflight selected tags {len(TRANSFER_SCOPE)}, assets already verified {copied}/{TRANSFER_COUNT}, "
+          f"operational {ops}/{TRANSFER_OPERATIONAL}; excluded {MANIFEST_COUNT-TRANSFER_COUNT}",flush=True)
     if not args.execute:
         print("Read-only preflight; no downloads/uploads or mutations.")
         return
@@ -550,12 +631,12 @@ def run(args):
     expect(1<=args.max_writes<=(700 if continuous else 350),"Write batch limit is outside safe bounds")
     expect(1<=max_minutes<=320,"Use a 1–320 minute work budget")
     deadline=time.monotonic()+max_minutes*60
-    if args.phase=="history":expect(ops==79,"Complete operational 79 first")
+    if args.phase=="history":expect(ops==TRANSFER_OPERATIONAL,"Complete the 15 approved operational assets first")
     work=Work(args.workdir)
     with work.hold():
         # Hosted runners are ephemeral. If prior writes may have happened and there is
         # no local rolling journal, cool down before resuming; never burst across runs.
-        if getattr(args,"fresh_runner",False) and copied and not work.journal.exists() and copied<633:
+        if getattr(args,"fresh_runner",False) and copied and not work.journal.exists() and copied<TRANSFER_COUNT:
             print("Existing remote progress: cooling down one hour before a fresh runner resumes.",flush=True)
             expect(time.monotonic()+3600+120<deadline,"Not enough job time for safe resume cooldown")
             time.sleep(3600)
@@ -584,6 +665,8 @@ def run(args):
             if mutations.attempted>=args.max_writes or time.monotonic()+120>=deadline:
                 print("Batch/time limit reached; resume same command later.")
                 break
+            # Last local scope check before reading any source asset bytes.
+            require_transfer_release(r)
             # Avoid creating drafts before all safety metadata for the chosen source has been checked.
             side=prepare_receipt(work,public,source,r,a)
             local=args.legacy_local_file if a["category"]=="legacy_material_archive" else None
@@ -654,12 +737,13 @@ def run(args):
                     work.receipt("release_verified_published",tag=r["tag"],private_release_id=current["id"])
         gh.private_check()
         final=gh.releases(); _,copied,ops=snapshot_counts(releases,final)
-        complete=copied==633 and all(final.get(r["tag"]) and not final[r["tag"]]["draft"] for r in releases)
+        complete=copied==TRANSFER_COUNT and all(final.get(r["tag"]) and not final[r["tag"]]["draft"] for r in releases)
         # Re-pin tags and source after processing so no source mutation is confused with preservation.
-        public.pin(releases)
+        public.pin(inventory)
         for r in releases:gh.verify_tag(r)
         work.receipt("progress",asset_count=copied,operational_asset_count=ops,complete=complete,writes_this_run=mutations.attempted)
-        print(json.dumps({"assets_verified":copied,"operational_assets":ops,"complete":complete,"writes_this_run":mutations.attempted,"public_changes":0}))
+        print(json.dumps({"assets_verified":copied,"assets_expected":TRANSFER_COUNT,"operational_assets":ops,
+                          "complete":complete,"writes_this_run":mutations.attempted,"excluded_assets":MANIFEST_COUNT-TRANSFER_COUNT,"public_changes":0}))
         if getattr(args,"require_complete",False) and not complete:
             print("Verified partial preservation; rerun this workflow to resume.",file=sys.stderr)
             sys.exit(3)
@@ -671,6 +755,7 @@ def main():
     parser.add_argument("--offline-plan",action="store_true")
     parser.add_argument("--execute",action="store_true")
     parser.add_argument("--confirm-private-actions-disabled",action="store_true")
+    parser.add_argument("--confirm-scope-123",action="store_true",help="Authorize only the two selected analysis Releases (123 assets)")
     parser.add_argument("--workdir",type=Path)
     parser.add_argument("--phase",choices=("operational","history","all"),default="operational")
     parser.add_argument("--max-writes",type=int,default=350)
