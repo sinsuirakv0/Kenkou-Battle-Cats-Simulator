@@ -1,0 +1,104 @@
+name: Temporary native analysis Release preservation
+run-name: Preserve native analysis Releases (temporary, private destination)
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Exact reviewed public main commit SHA
+        type: string
+        required: true
+      confirm_private_actions_disabled:
+        description: KBCS-dev Actions are disabled and the approved manifest is unchanged
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: kbcs-release-preservation-temporary
+  cancel-in-progress: false
+jobs:
+  preserve:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository_id == '1426264492' &&
+      github.repository_owner_id == '239111721' &&
+      github.event.repository.private == false &&
+      github.actor_id == '239111721' &&
+      github.actor == 'sinsuirakv0' &&
+      github.triggering_actor == 'sinsuirakv0' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      github.sha == inputs.expected_commit &&
+      github.workflow_sha == inputs.expected_commit &&
+      inputs.confirm_private_actions_disabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    environment:
+      name: kbcs-release-preserve-temporary
+    defaults:
+      run:
+        shell: bash
+    env:
+      KBCS_EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      KBCS_WORKFLOW_SHA: ${{ github.workflow_sha }}
+      GH_HOST: github.com
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - name: Retrieve only the reviewed transfer files and verify hashes
+        env:
+          KBCS_RUNNER_DEBUG: ${{ runner.debug }}
+        run: |
+          set -euo pipefail
+          set +x
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY_ID" = 1426264492
+          test "$GITHUB_REPOSITORY_OWNER_ID" = 239111721
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR_ID" = 239111721
+          test "$GITHUB_ACTOR" = sinsuirakv0
+          test "$GITHUB_TRIGGERING_ACTOR" = sinsuirakv0
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_SHA" = "$KBCS_EXPECTED_COMMIT"
+          test "$KBCS_WORKFLOW_SHA" = "$KBCS_EXPECTED_COMMIT"
+          [[ "$KBCS_EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          case "$GITHUB_REPOSITORY" in
+            sinsuirakv0/Kenkou-Battle-Cats-Simulator|sinsuirakv0/KBCS) ;;
+            *) exit 1 ;;
+          esac
+          test -z "$KBCS_RUNNER_DEBUG"
+          test -z "${RUNNER_DEBUG:-}"
+          test -z "${ACTIONS_STEP_DEBUG:-}"
+          test -z "${ACTIONS_RUNNER_DEBUG:-}"
+          test -z "${GH_DEBUG:-}"
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/kbcs-preserve-release-assets-temporary.yml@refs/heads/main"
+          umask 077
+          install -d -m 700 "$RUNNER_TEMP/kbcs-release-preservation-input" "$RUNNER_TEMP/kbcs-release-preservation-gh"
+          cd "$RUNNER_TEMP/kbcs-release-preservation-input"
+          base="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$KBCS_EXPECTED_COMMIT/scripts/release-preservation"
+          for name in preserve_releases.py release-manifest.json; do
+            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --max-time 90 --max-filesize 1000000 --output "$name" "$base/$name"
+          done
+          sha256sum --check <<'HASHES'
+          aed70ca551640f2aeff0414b38c395e9f265975bbb65108b8fb5b99059198205  preserve_releases.py
+          94e0acba994df4ee9d6ce69278961cd5a5c9891a5ce170a467b8b14c586a56e0  release-manifest.json
+          HASHES
+          python3 -I preserve_releases.py --offline-plan
+      - name: Preserve approved assets to the verified private repository
+        env:
+          GH_TOKEN: ${{ secrets.KBCS_PRESERVE_TOKEN }}
+          KBCS_RUNNER_DEBUG: ${{ runner.debug }}
+        run: |
+          set -euo pipefail
+          set +x
+          test -z "$KBCS_RUNNER_DEBUG"
+          test -n "$GH_TOKEN"
+          export GH_CONFIG_DIR="$RUNNER_TEMP/kbcs-release-preservation-gh"
+          cd "$RUNNER_TEMP/kbcs-release-preservation-input"
+          python3 -I preserve_releases.py \
+            --execute --confirm-private-actions-disabled \
+            --phase all --continuous --max-writes 700 --max-minutes 315 \
+            --quiet --fresh-runner --require-complete \
+            --workdir "$RUNNER_TEMP/kbcs-release-preservation-work"
+
